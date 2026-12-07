@@ -434,7 +434,7 @@ Item {
         Item {
             // sits higher than the other pages: they share the card with the
             // Back/Next bar, and at their height these buttons got clipped
-            Hop {
+            Panes {
                 id: hop
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 18
@@ -740,7 +740,7 @@ Item {
     Component {
         id: installingPage
         Item {
-            Hop {
+            Panes {
                 id: workHop
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 50

@@ -28,16 +28,16 @@ RUN dnf -y -q install python3-pillow python3-numpy librsvg2-tools xcursorgen && 
 COPY art/ /art/
 COPY shell/assets/mark.svg /art/mark.svg
 COPY --from=fonts /fonts/ /fonts/
-RUN mkdir -p /out/backgrounds /out/cursors/Opaline-Delta /out/sounds /out/plymouth /out/avatars /out/fastfetch \
+RUN mkdir -p /out/backgrounds /out/cursors/Opaline-Delta /out/sounds /out/plymouth /out/panes /out/avatars /out/fastfetch \
  && python3 /art/wallpaper.py /out/backgrounds/swell.png 3840 2160 \
  && python3 /art/wallpaper.py /out/backgrounds/coral.png 3840 2160 coral \
  && python3 /art/wallpaper.py /out/backgrounds/mint.png 3840 2160 mint \
  && python3 /art/wallpaper.py /out/backgrounds/graphite.png 3840 2160 graphite \
  && python3 /art/cursors.py /out/cursors/Opaline-Delta \
  && python3 /art/sounds.py /out/sounds \
- && python3 /art/bootsplash.py /art/mark.svg /fonts/PlusJakartaSans-VF.ttf /out/plymouth \
+ && python3 /art/bootsplash.py /art/mark.svg /fonts/PlusJakartaSans-VF.ttf /out/plymouth /out/panes \
  && python3 /art/avatars.py /out/avatars \
- && python3 /art/fastfetch_logo.py /out/fastfetch/logo.txt 30
+ && python3 /art/fastfetch_logo.py /art/mark.svg /out/fastfetch/logo.txt 30
 
 # --- the OS -------------------------------------------------------------------
 FROM quay.io/fedora/fedora-bootc:45
@@ -91,6 +91,7 @@ COPY --from=art /out/backgrounds/ /usr/share/backgrounds/opaline/
 COPY --from=art /out/cursors/ /usr/share/icons/
 COPY --from=art /out/sounds/ /usr/share/sounds/
 COPY --from=art /out/plymouth/ /usr/share/plymouth/themes/opaline/
+COPY --from=art /out/panes/ /usr/share/opaline/shell/assets/
 COPY --from=art /out/avatars/ /usr/share/opaline/avatars/
 COPY --from=art /out/fastfetch/ /usr/share/opaline/fastfetch/
 

@@ -344,7 +344,7 @@ Item {
     Component {
         id: welcomePage
         Item {
-            Hop {
+            Panes {
                 id: hop
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 60
@@ -753,10 +753,12 @@ Item {
     Component {
         id: donePage
         Item {
-            Hop {
+            Panes {
                 id: doneHop
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 90
+                // all set up: the panes click together, like the end of boot
+                snapped: true
             }
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter

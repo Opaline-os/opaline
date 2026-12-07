@@ -3,9 +3,11 @@
 own so they can spin apart and snap back together), the "Opaline" under them,
 and the password field and dots for unlocking an encrypted disk.
 
-    python3 bootsplash.py MARK_SVG FONT OUT_DIR
+    python3 bootsplash.py MARK_SVG FONT OUT_DIR PANES_DIR
 
 FONT is Plus Jakarta Sans (the variable one), the same face as the desktop.
+PANES_DIR gets each pane as its own SVG too, for the shell's Panes.qml, which
+plays the same animation in setup and the installer.
 """
 import os
 import subprocess
@@ -26,7 +28,7 @@ PANES = {"a": (113, 103.5), "b": (144.5, 167)}
 PANE_SCALE = 3  # pixels per logo unit; the boot screen scales down from here
 
 
-def panes(mark_svg, out_dir):
+def panes(mark_svg, out_dir, svg_dir):
     ET.register_namespace("", SVG)
     for pane, (cx, cy) in PANES.items():
         tree = ET.parse(mark_svg)
@@ -39,10 +41,9 @@ def panes(mark_svg, out_dir):
         size = str(PANE_CANVAS * PANE_SCALE)
         root.set("width", size)
         root.set("height", size)
-        svg = os.path.join(out_dir, f"pane-{pane}.svg")
+        svg = os.path.join(svg_dir, f"pane-{pane}.svg")
         tree.write(svg)
         subprocess.run(["rsvg-convert", "-o", os.path.join(out_dir, f"pane-{pane}.png"), svg], check=True)
-        os.remove(svg)
 
 
 def wordmark(font_path, out, size=160, weight=600):
@@ -74,11 +75,12 @@ def bullet(out, size=28):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 5:
         sys.exit(__doc__)
-    mark, font, out_dir = sys.argv[1:]
+    mark, font, out_dir, svg_dir = sys.argv[1:]
     os.makedirs(out_dir, exist_ok=True)
-    panes(mark, out_dir)
+    os.makedirs(svg_dir, exist_ok=True)
+    panes(mark, out_dir, svg_dir)
     wordmark(font, os.path.join(out_dir, "wordmark.png"))
     field(os.path.join(out_dir, "field.png"))
     bullet(os.path.join(out_dir, "bullet.png"))

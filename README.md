@@ -9,6 +9,17 @@ controls and pinned apps along the bottom, and everything else one key away.
 
 Named after opal glass, the milky, slightly see-through kind. That's the look.
 
+## Yes, it's vibe coded
+
+Nearly all the code in here was written by an AI (Claude) while I steered: I
+said what I wanted, tried it, said what was off, and went around again. I
+drew the logo myself in Figma. The rest, I mostly didn't type.
+
+If that puts you off, fair enough. But you're probably already running plenty
+of AI-written code: in 2025 Microsoft's CEO said 20 to 30 percent of the code
+in Microsoft's repos is written by AI now, and that's the company that makes
+Windows.
+
 ## What's in it
 
 - **Hyprland** as the compositor, for real GPU blur and springy animations.
@@ -45,11 +56,16 @@ Named after opal glass, the milky, slightly see-through kind. That's the look.
   thing.
 - **Sounds**, synthesized from scratch in `art/sounds.py`: a login chime,
   notifications, the volume tick, plug and unplug. Switch them off in Settings.
-- **A boot screen** where the logo hops across the screen until it's ready.
+- **A boot screen** where the logo's two panes spin apart and drift back in
+  while it starts, then snap together once it's ready. Setup and the
+  installer pick up the same animation.
 - **A soft, rounded delta cursor**, plus matching shapes for text, resize and
   the rest.
-- **No stock art.** The wallpapers, cursors, icons and logo are all drawn by
-  code in this repo (`art/`, `system/usr/share/icons/`, `shell/assets/`).
+- **No stock art.** The wallpapers, cursors, icons and sounds are all made by
+  code in this repo (`art/`, `system/usr/share/icons/`, `shell/assets/`). The
+  logo is the one exception: `shell/assets/mark.svg`, drawn by hand. Swap
+  that one file and the dock, boot screen, Settings and terminal logo all
+  follow.
 
 ## Layout
 
@@ -224,7 +240,7 @@ with `OPALINE_LITE=1` or `OPALINE_LITE=0` in the session's environment.
 
 ## Not done yet
 
-There's no GRUB theme (you only see it if you hold Shift), snapping is
+There's no GRUB theme (you only see it if you hold Esc while it starts), snapping is
 keyboard-only for now (no dragging a window to the edge), and the live USB
 only boots on UEFI machines. Windows and Android app support, the AI error
 explainer and the "this one's made for Mac" helper are planned but not
