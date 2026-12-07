@@ -1,0 +1,35 @@
+# The live USB's system: Opaline plus the installer, an auto-login user and a
+# boot-from-squashfs initramfs. build/live.sh turns it into an ISO.
+ARG BASE=localhost/opaline:latest
+FROM ${BASE}
+
+RUN dnf -y install dracut-live && dnf clean all
+
+COPY system/ /
+
+RUN set -eux; \
+    useradd --create-home --groups wheel --comment "Opaline" liveuser; \
+    passwd --delete liveuser; \
+    chmod 0440 /etc/sudoers.d/opaline-live; \
+    systemctl --global enable opaline-installer.service; \
+    # a screen lock with no password to unlock it is just in the way
+    systemctl --global mask hypridle.service; \
+    # bootc's update timer has nothing to do on a live system
+    systemctl mask bootc-fetch-apply-updates.timer || true; \
+    echo opaline-live > /etc/hostname; \
+    # setup only runs on the installed system, after the first boot
+    mkdir -p /var/lib/opaline && touch /var/lib/opaline/setup-done; \
+    kver="$(ls /usr/lib/modules | head -1)"; \
+    mkdir -p /var/roothome; \
+    dracut --force --no-hostonly "/usr/lib/modules/$kver/initramfs.img" "$kver"; \
+    rm -rf /var/tmp/* /tmp/*
+
+# test builds only (TEST=1 build/live.sh): let the builder's key SSH in
+ARG TEST_SSH_KEY=""
+RUN if [ -n "$TEST_SSH_KEY" ]; then \
+        home="$(getent passwd liveuser | cut -d: -f6)"; \
+        install -d -m 700 -o liveuser -g liveuser "$home/.ssh"; \
+        echo "$TEST_SSH_KEY" > "$home/.ssh/authorized_keys"; \
+        chown liveuser:liveuser "$home/.ssh/authorized_keys"; \
+        chmod 600 "$home/.ssh/authorized_keys"; \
+    fi

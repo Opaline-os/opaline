@@ -1,0 +1,91 @@
+#!/usr/bin/bash
+# The people who can log in to this computer, and changes to them.
+#
+#   opaline-accounts list                    JSON: user, name, icon, admin, uid
+#   opaline-accounts set-name NAME           your display name
+#   opaline-accounts set-icon FILE           your picture (a PNG or JPEG)
+#   opaline-accounts set-password            your password, read from stdin
+#   opaline-accounts add USER "Full Name" [--admin]   password from stdin
+#   opaline-accounts remove USER [--keep-files]
+#   opaline-accounts set-admin USER yes|no
+#
+# Changes go through AccountsService, so anything that needs an admin brings up
+# the usual password prompt.
+set -euo pipefail
+
+die() { echo "opaline-accounts: $*" >&2; exit 1; }
+
+# people, not system accounts: a normal uid and a shell you can log in with
+list() {
+    local wheel
+    wheel=",$(getent group wheel | cut -d: -f4),"
+    getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/' |
+        while IFS=: read -r user _ uid _ gecos _ _; do
+            local icon="/var/lib/AccountsService/icons/$user"
+            [[ -r "$icon" ]] || icon=""
+            local admin=false
+            [[ "$wheel" == *",$user,"* ]] && admin=true
+            jq -cn --arg user "$user" --arg name "${gecos%%,*}" --arg icon "$icon" \
+                --argjson admin "$admin" --argjson uid "$uid" \
+                '{user: $user, name: (if $name == "" then $user else $name end), icon: $icon, admin: $admin, uid: $uid}'
+        done | jq -cs 'sort_by(.uid)'
+}
+
+accounts() { busctl --allow-interactive-authorization=yes call org.freedesktop.Accounts "$@"; }
+
+user_path() {
+    accounts /org/freedesktop/Accounts org.freedesktop.Accounts FindUserByName s "$1" | cut -d'"' -f2
+}
+
+on_user() {
+    local path
+    path="$(user_path "$1")" || die "there's no account called '$1'"
+    shift
+    accounts "$path" org.freedesktop.Accounts.User "$@" >/dev/null
+}
+
+valid_username() {
+    [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "'$1' won't work as a username: use lowercase letters, numbers, - and _"
+}
+
+# AccountsService wants the password already hashed; never put it in argv
+hashed_password() {
+    local password
+    IFS= read -r password || true
+    [[ -n "$password" ]] || die "the password can't be empty"
+    printf '%s' "$password" | openssl passwd -6 -stdin
+}
+
+me="$(id -un)"
+case "${1:-}" in
+    list) list ;;
+    set-name)
+        [[ -n "${2:-}" ]] || die "set-name needs a name"
+        on_user "$me" SetRealName s "$2" ;;
+    set-icon)
+        [[ -r "${2:-}" ]] || die "can't read the picture '${2:-}'"
+        on_user "$me" SetIconFile s "$(realpath "$2")" ;;
+    set-password)
+        on_user "$me" SetPassword ss "$(hashed_password)" "" ;;
+    add)
+        user="${2:-}"; name="${3:-}"
+        valid_username "$user"
+        getent passwd "$user" >/dev/null && die "there's already an account called '$user'"
+        type=0; [[ "${4:-}" == --admin ]] && type=1
+        hash="$(hashed_password)"
+        accounts /org/freedesktop/Accounts org.freedesktop.Accounts CreateUser ssi "$user" "${name:-$user}" "$type" >/dev/null
+        on_user "$user" SetPassword ss "$hash" "" ;;
+    remove)
+        user="${2:-}"
+        [[ "$user" != "$me" ]] || die "you can't remove the account you're using"
+        uid="$(id -u "$user" 2>/dev/null)" || die "there's no account called '$user'"
+        keep=false; [[ "${3:-}" == --keep-files ]] && keep=true
+        remove_files=true; $keep && remove_files=false
+        accounts /org/freedesktop/Accounts org.freedesktop.Accounts DeleteUser xb "$uid" "$remove_files" >/dev/null ;;
+    set-admin)
+        user="${2:-}"
+        case "${3:-}" in yes) type=1 ;; no) type=0 ;; *) die "set-admin USER yes|no" ;; esac
+        on_user "$user" SetAccountType i "$type" ;;
+    -h | --help | "") sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) die "unknown command '$1' (try --help)" ;;
+esac

@@ -1,0 +1,8 @@
+-- Your Hyprland tweaks. opaline loads this last, so anything here wins.
+-- The full API lives in /usr/share/hypr/stubs/hl.meta.lua.
+--
+-- A couple of examples to get going:
+--
+-- hl.bind("SUPER + B", hl.dsp.exec_cmd("firefox"))
+-- hl.config({ input = { kb_layout = "us,de", kb_options = "grp:alt_shift_toggle" } })
+-- hl.monitor({ output = "DP-1", mode = "2560x1440@144", position = "0x0", scale = 1 })

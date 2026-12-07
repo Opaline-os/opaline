@@ -1,0 +1,47 @@
+#!/usr/bin/bash
+# Settings > Advanced > "Show messages while starting up".
+#
+#   boot-messages status     on / off, as the next start will be
+#   boot-messages on|off     change it for the next start (root; Settings runs it through pkexec)
+#
+# "Off" is the boot screen and nothing else. It comes from the kernel arguments
+# in /usr/lib/bootc/kargs.d/10-opaline-splash.toml; "on" takes those back out of
+# this computer's own arguments, so the classic scrolling text shows instead.
+# The change is a new boot entry, so it lands on the next restart, and the
+# previous entry stays in the boot menu if anything goes wrong.
+set -euo pipefail
+
+QUIET=(rhgb quiet splash loglevel=3 rd.udev.log_level=3 udev.log_level=3
+       rd.systemd.show_status=false systemd.show_status=false vt.global_cursor_default=0)
+STATE=/var/lib/opaline/boot-messages
+
+die() { echo "boot-messages: $*" >&2; exit 1; }
+
+current() {
+    # what was chosen last (it may not have been restarted into yet), else what's running now
+    if [[ -r "$STATE" ]]; then
+        cat "$STATE"
+    elif grep -qw quiet /proc/cmdline; then
+        echo off
+    else
+        echo on
+    fi
+}
+
+change() {
+    local want=$1 flag args=()
+    [[ $EUID -eq 0 ]] || die "needs to run as root"
+    [[ -e /run/ostree-booted ]] || die "only an installed Opaline can change how it starts"
+    [[ "$(current)" == "$want" ]] && return 0
+    if [[ "$want" == on ]]; then flag=--delete-if-present; else flag=--append-if-missing; fi
+    for karg in "${QUIET[@]}"; do args+=("$flag=$karg"); done
+    rpm-ostree kargs "${args[@]}" >/dev/null || die "couldn't change the startup settings (rpm-ostree kargs failed)"
+    mkdir -p "$(dirname "$STATE")"
+    echo "$want" > "$STATE"
+}
+
+case "${1:-}" in
+    status) current ;;
+    on | off) change "$1" ;;
+    *) echo "usage: boot-messages status|on|off" >&2; exit 2 ;;
+esac

@@ -1,0 +1,136 @@
+# Opaline boot screen: the pebble hops across the screen, squashing a little
+# each time it lands, and wraps around until the login screen takes over.
+# Pictures come from art/bootsplash.py.
+
+Window.SetBackgroundTopColor(0.957, 0.969, 0.980);
+Window.SetBackgroundBottomColor(0.902, 0.929, 0.957);
+
+global.width = Window.GetWidth();
+global.height = Window.GetHeight();
+global.size = Math.Int(Math.Max(64, global.height * 0.1));
+global.floor = Math.Int(global.height * 0.56);
+
+global.logo = Image("logo.png").Scale(global.size, global.size);
+global.shadow_image = Image("shadow.png");
+global.shadow_w = global.size * 1.25;
+global.shadow_h = global.shadow_w * global.shadow_image.GetHeight() / global.shadow_image.GetWidth();
+
+global.pebble = Sprite(global.logo);
+global.pebble.SetZ(10);
+global.shade = Sprite();
+global.shade.SetZ(5);
+
+# one hop every 46 frames (Plymouth refreshes at 50 Hz), seven hops per crossing
+global.hop_frames = 46;
+global.hop_height = global.size * 1.5;
+global.speed = (global.width + 2 * global.size) / (global.hop_frames * 7);
+global.x = -global.size;
+global.frame = 0;
+
+fun hop() {
+    global.frame = global.frame + 1;
+    global.x = global.x + global.speed;
+    if (global.x > global.width + global.size)
+        global.x = -global.size;
+
+    p = (global.frame % global.hop_frames) / global.hop_frames;
+    lift = 4 * global.hop_height * p * (1 - p);
+
+    # squash near the ground, stretch a touch on the way up
+    near = Math.Min(p, 1 - p) / 0.1;
+    squash = 0;
+    if (near < 1)
+        squash = (1 - near) * 0.17;
+    w = global.size * (1 + squash);
+    h = global.size * (1 - squash);
+    if (squash > 0)
+        global.pebble.SetImage(global.logo.Scale(w, h));
+    else
+        global.pebble.SetImage(global.logo);
+    global.pebble.SetX(global.x - w / 2);
+    global.pebble.SetY(global.floor - lift - h);
+
+    # the shadow shrinks and fades as the pebble rises
+    k = 1 - 0.55 * lift / global.hop_height;
+    global.shade.SetImage(global.shadow_image.Scale(global.shadow_w * k, global.shadow_h * k));
+    global.shade.SetX(global.x - global.shadow_w * k / 2);
+    global.shade.SetY(global.floor - global.shadow_h * k / 2);
+    global.shade.SetOpacity(0.25 + 0.55 * k);
+}
+Plymouth.SetRefreshFunction(hop);
+
+# --- unlocking an encrypted disk ---------------------------------------------
+
+global.ink_r = 0.086;
+global.ink_g = 0.125;
+global.ink_b = 0.169;
+
+global.field = Sprite(Image("field.png"));
+global.field_x = global.width / 2 - global.field.GetImage().GetWidth() / 2;
+global.field_y = Math.Int(global.height * 0.72);
+global.field.SetPosition(global.field_x, global.field_y, 20);
+global.field.SetOpacity(0);
+
+global.prompt = Sprite();
+global.prompt.SetZ(20);
+
+global.bullet_image = Image("bullet.png");
+global.bullet_max = 20;
+for (i = 0; i < global.bullet_max; i = i + 1) {
+    global.bullets[i] = Sprite(global.bullet_image);
+    global.bullets[i].SetZ(21);
+    global.bullets[i].SetOpacity(0);
+}
+
+fun hide_password() {
+    global.field.SetOpacity(0);
+    global.prompt.SetOpacity(0);
+    for (i = 0; i < global.bullet_max; i = i + 1)
+        global.bullets[i].SetOpacity(0);
+}
+
+fun show_password(text, count) {
+    if (text == "")
+        text = "Enter the password for this disk";
+    label = Image.Text(text, global.ink_r, global.ink_g, global.ink_b, 1, "Sans 15");
+    global.prompt.SetImage(label);
+    global.prompt.SetPosition(global.width / 2 - label.GetWidth() / 2, global.field_y - label.GetHeight() - 14, 20);
+    global.prompt.SetOpacity(1);
+    global.field.SetOpacity(1);
+
+    gap = 14;
+    dot = global.bullet_image.GetWidth();
+    shown = Math.Min(count, global.bullet_max);
+    left = global.width / 2 - (shown * dot + (shown - 1) * gap) / 2;
+    top = global.field_y + global.field.GetImage().GetHeight() / 2 - dot / 2;
+    for (i = 0; i < global.bullet_max; i = i + 1) {
+        if (i < shown) {
+            global.bullets[i].SetPosition(left + i * (dot + gap), top, 21);
+            global.bullets[i].SetOpacity(1);
+        } else {
+            global.bullets[i].SetOpacity(0);
+        }
+    }
+}
+
+Plymouth.SetDisplayPasswordFunction(show_password);
+Plymouth.SetDisplayNormalFunction(hide_password);
+
+# --- messages from the system (disk checks and the like) -----------------------
+
+global.message = Sprite();
+global.message.SetZ(20);
+
+fun show_message(text) {
+    line = Image.Text(text, global.ink_r, global.ink_g, global.ink_b, 0.7, "Sans 12");
+    global.message.SetImage(line);
+    global.message.SetPosition(global.width / 2 - line.GetWidth() / 2, global.height * 0.9, 20);
+    global.message.SetOpacity(1);
+}
+
+fun hide_message(text) {
+    global.message.SetOpacity(0);
+}
+
+Plymouth.SetDisplayMessageFunction(show_message);
+Plymouth.SetHideMessageFunction(hide_message);

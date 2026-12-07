@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Opaline
+Comment=Put Opaline on this computer's disk
+Exec=systemctl --user start opaline-installer.service
+Icon=opaline-logo
+Categories=System;
+Keywords=install;installer;setup;disk;

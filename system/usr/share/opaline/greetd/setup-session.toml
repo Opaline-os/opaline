@@ -1,0 +1,8 @@
+
+# First-time setup: greetd's first session of every boot. On a computer nobody
+# has set up yet it runs setup as the opaline-setup account (a real session,
+# which the login screen isn't, so it's allowed to create accounts); on every
+# other boot it ends at once and the login screen takes over.
+[initial_session]
+command = "/usr/libexec/opaline/setup-session"
+user = "opaline-setup"

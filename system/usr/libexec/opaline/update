@@ -1,0 +1,87 @@
+#!/usr/bin/bash
+# Opaline's updates. Runs as root (the timer, or Settings through pkexec).
+#
+#   update status        write what's booted and what's waiting
+#   update check         look for a newer system and download it if there is
+#                        one; it's used on the next restart, never sooner
+#   update auto on|off   whether the timer checks by itself
+#
+# Everything ends up in /var/lib/opaline/update-status.json for Settings.
+set -euo pipefail
+
+status_file=/var/lib/opaline/update-status.json
+timer=opaline-update.timer
+
+die() { echo "update: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "needs to run as root"
+mkdir -p "$(dirname "$status_file")"
+
+# state: unchecked | checking | current | staged | error | no-source
+# Only a finished check moves "last checked" forward.
+write_status() {
+    local state="$1" message="${2:-}" keep="${3:-}" info auto=true checked
+    info="$(bootc status --json 2>/dev/null || echo '{}')"
+    systemctl -q is-enabled "$timer" 2>/dev/null || auto=false
+    case "$keep$state" in
+        current | staged | error) checked="$(date -Is)" ;;
+        *) checked="$(jq -r '.checked // empty' "$status_file" 2>/dev/null || true)" ;;
+    esac
+    jq -n --arg state "$state" --arg message "$message" --argjson auto "$auto" \
+        --arg checked "$checked" --argjson info "$info" '{
+            state: $state, message: $message, auto: $auto,
+            checked: (if $checked == "" then null else $checked end),
+            booted: { version: ($info.status.booted.image.version // null), image: ($info.status.booted.image.image.image // null) },
+            staged: (if $info.status.staged then { version: ($info.status.staged.image.version // null) } else null end)
+        }' > "$status_file.new"
+    chmod 644 "$status_file.new"
+    mv "$status_file.new" "$status_file"
+}
+
+# installed from the USB stick with nowhere to get updates from: an image
+# reference that's a local file or local storage rather than a registry
+has_source() {
+    local transport
+    transport="$(bootc status --json 2>/dev/null | jq -r '.status.booted.image.image.transport // empty')"
+    [[ "$transport" == registry ]]
+}
+
+staged() {
+    [[ "$(bootc status --json 2>/dev/null | jq -r '.status.staged != null')" == true ]]
+}
+
+case "${1:-}" in
+    status)
+        if ! has_source; then
+            write_status no-source
+        elif staged; then
+            write_status staged "" keep
+        elif [[ -e "$status_file" ]] && jq -e '.checked' "$status_file" >/dev/null 2>&1; then
+            # checked before, and nothing waiting (anything staged got used on this boot)
+            write_status current "" keep
+        else
+            write_status unchecked
+        fi
+        ;;
+    check)
+        has_source || { write_status no-source; exit 0; }
+        write_status checking
+        if output="$(bootc upgrade 2>&1)"; then
+            if staged; then write_status staged; else write_status current; fi
+        else
+            write_status error "$(tail -1 <<<"$output")"
+            die "$(tail -1 <<<"$output")"
+        fi
+        ;;
+    auto)
+        case "${2:-}" in
+            on) systemctl enable --now "$timer" ;;
+            off) systemctl disable --now "$timer" ;;
+            *) die "auto takes on or off" ;;
+        esac
+        "$0" status
+        ;;
+    *)
+        sed -n '2,9p' "$0"
+        exit 1
+        ;;
+esac

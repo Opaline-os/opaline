@@ -1,0 +1,116 @@
+#!/usr/bin/python3 -I
+"""Log someone in through greetd, for the login screen and first-time setup.
+
+Quickshell has its own greetd client, but it reads a reply's body without
+waiting for it to arrive. greetd writes the length and the body separately, so
+on a busy machine the body is read as empty, the next length comes out of the
+middle of the next message, and the login silently goes nowhere. This one
+waits for whole frames.
+
+stdin:  the username on the first line, the password on the second
+stdout: "info: ..." for anything PAM wants shown, then one of
+        "ok" (exit 0), "wrong" (exit 1) or "error: ..." (exit 2)
+On "ok" greetd starts the session as soon as the greeter exits.
+"""
+
+import json
+import os
+import socket
+import struct
+import sys
+
+SESSION = ["opaline-session"]
+
+
+class Greetd:
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(path)
+
+    def _read_exactly(self, n):
+        data = b""
+        while len(data) < n:
+            chunk = self.sock.recv(n - len(data))
+            if not chunk:
+                raise ConnectionError("greetd hung up")
+            data += chunk
+        return data
+
+    def ask(self, request):
+        body = json.dumps(request).encode()
+        self.sock.sendall(struct.pack("=I", len(body)) + body)
+        (length,) = struct.unpack("=I", self._read_exactly(4))
+        return json.loads(self._read_exactly(length))
+
+    def cancel(self):
+        try:
+            self.ask({"type": "cancel_session"})
+        except (OSError, ValueError):
+            pass
+
+
+def say(line):
+    print(line, flush=True)
+
+
+def main():
+    path = os.environ.get("GREETD_SOCK")
+    if not path:
+        say("error: not running under greetd")
+        return 2
+
+    user = sys.stdin.readline().rstrip("\n")
+    password = sys.stdin.readline().rstrip("\n")
+    if not user:
+        say("error: no username given")
+        return 2
+
+    try:
+        greetd = Greetd(path)
+    except OSError as e:
+        say(f"error: can't reach greetd ({e.strerror})")
+        return 2
+
+    try:
+        reply = greetd.ask({"type": "create_session", "username": user})
+        answered = False
+        while reply.get("type") == "auth_message":
+            kind = reply.get("auth_message_type")
+            text = (reply.get("auth_message") or "").strip()
+            response = None
+            if kind in ("secret", "visible"):
+                # one password is all we have; a second prompt (a code, a new
+                # password) is something this screen can't answer yet
+                if answered:
+                    greetd.cancel()
+                    say(f"error: this account wants more than a password ({text})")
+                    return 2
+                response = password
+                answered = True
+            elif text:
+                say(f"info: {text}")
+            reply = greetd.ask({"type": "post_auth_message_response", "response": response})
+
+        if reply.get("type") == "error":
+            greetd.cancel()
+            if reply.get("error_type") == "auth_error":
+                say("wrong")
+                return 1
+            say(f"error: {reply.get('description') or 'greetd said no'}")
+            return 2
+
+        reply = greetd.ask({"type": "start_session", "cmd": SESSION, "env": []})
+        if reply.get("type") != "success":
+            greetd.cancel()
+            say(f"error: couldn't start the session ({reply.get('description') or reply.get('type')})")
+            return 2
+    except (OSError, ValueError) as e:
+        say(f"error: lost touch with greetd ({e})")
+        return 2
+
+    say("ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,8 @@
+# Opaline's login screen: a glass greeter on a tiny Hyprland. It also runs
+# first-time setup when there are no accounts yet.
+[terminal]
+vt = 1
+
+[default_session]
+command = "opaline-greeter"
+user = "greetd"

@@ -1,0 +1,25 @@
+#!/usr/bin/bash
+# Disks Opaline could be installed on, as JSON for the installer:
+#   [{path, name, size, sizeLabel, model, transport, removable}]
+# Leaves out the stick we booted from, optical drives, loop/zram devices and
+# anything too small to hold the system.
+set -euo pipefail
+
+MIN_BYTES=$((24 * 1024 * 1024 * 1024))
+
+# the device the live system came from (its parent disk, if it's a partition)
+live_disk=""
+if src="$(findmnt -no SOURCE /run/initramfs/live 2>/dev/null)" && [[ -n "$src" ]]; then
+    live_disk="$(lsblk -no PKNAME "$src" 2>/dev/null | head -1)"
+    [[ -n "$live_disk" ]] || live_disk="$(basename "$src")"
+fi
+
+lsblk -J -b -d -o NAME,PATH,SIZE,MODEL,TRAN,TYPE,RM,RO |
+    jq -c --arg live "$live_disk" --argjson min "$MIN_BYTES" '
+        def human: if . >= 1e12 then "\((. / 1e12 * 10 | round) / 10) TB" else "\((. / 1e9) | round) GB" end;
+        [.blockdevices[]
+         | select(.type == "disk" and (.ro | not) and .name != $live and .size >= $min
+                  and (.name | test("^(loop|zram|sr|ram)") | not))
+         | {path, name, size, sizeLabel: (.size | human),
+            model: ((.model // "") | gsub("^\\s+|\\s+$"; "")),
+            transport: (.tran // ""), removable: (.rm == true or .rm == "1")}]'

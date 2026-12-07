@@ -1,0 +1,68 @@
+#!/usr/bin/bash
+# The last step of first-time setup: creates the first account (an admin) and
+# applies the choices made along the way. Runs as root through pkexec, called
+# from the opaline-setup account's session, which is allowed to only until
+# setup is done (see /usr/share/polkit-1/rules.d/50-opaline-setup.rules).
+#
+# Reads one JSON object on stdin, so the password never shows up in a process
+# list:  {"user", "name", "password", "hostname", "timezone", "accent",
+#         "autoArrange", "avatar"}
+set -euo pipefail
+
+DONE=/var/lib/opaline/setup-done
+die() { echo "setup-finish: $*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "needs to run as root"
+[[ ! -e "$DONE" ]] || die "setup already ran on this computer"
+
+input="$(head -c 65536)"
+field() { jq -er --arg k "$1" '.[$k] // empty | tostring' <<<"$input" 2>/dev/null || true; }
+
+user="$(field user)"
+name="$(field name)"
+password="$(field password)"
+hostname="$(field hostname)"
+timezone="$(field timezone)"
+accent="$(field accent)"
+arrange="$(field autoArrange)"
+avatar="$(field avatar)"
+
+[[ "$user" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "'$user' isn't a usable username"
+! getent passwd "$user" >/dev/null || die "there's already an account called '$user'"
+[[ -n "$password" ]] || die "the password can't be empty"
+# chpasswd reads one "user:password" per line, so a line break would sneak in another
+[[ "$password" != *[$'\n\r']* ]] || die "the password can't contain line breaks"
+[[ -z "$hostname" || "$hostname" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] || die "'$hostname' isn't a usable computer name"
+[[ -z "$timezone" || -f "/usr/share/zoneinfo/$timezone" ]] || die "unknown time zone '$timezone'"
+[[ -z "$accent" || "$accent" =~ ^#[0-9a-fA-F]{6}$ ]] || die "'$accent' isn't a color"
+[[ -z "$avatar" || "$avatar" == /usr/share/opaline/avatars/*.png ]] || die "avatars have to come from /usr/share/opaline/avatars"
+name="${name//[:$'\n']/}"   # these would corrupt /etc/passwd
+
+useradd --create-home --groups wheel --comment "${name:-$user}" "$user"
+printf '%s:%s\n' "$user" "$password" | chpasswd
+
+home="$(getent passwd "$user" | cut -d: -f6)"
+install -d -o "$user" -g "$user" -m 0700 "$home/.config" "$home/.config/opaline"
+jq -n --arg accent "${accent:-#1f7aec}" --argjson arrange "${arrange:-false}" \
+    '{accent: $accent, autoArrange: $arrange}' > "$home/.config/opaline/settings.json"
+chown "$user:$user" "$home/.config/opaline/settings.json"
+
+if [[ -n "$avatar" && -r "$avatar" ]]; then
+    install -d -m 0775 /var/lib/AccountsService/icons /var/lib/AccountsService/users
+    install -m 0644 "$avatar" "/var/lib/AccountsService/icons/$user"
+    printf '[User]\nIcon=/var/lib/AccountsService/icons/%s\nSystemAccount=false\n' "$user" \
+        > "/var/lib/AccountsService/users/$user"
+fi
+
+[[ -n "$hostname" ]] && hostnamectl set-hostname "$hostname"
+[[ -n "$timezone" ]] && timedatectl set-timezone "$timezone"
+
+# the login screen comes up next; have it pick the new account
+if [[ -d /var/cache/opaline-greeter ]]; then
+    printf '%s' "$user" > /var/cache/opaline-greeter/last-user
+    chown greetd:greetd /var/cache/opaline-greeter/last-user 2>/dev/null || true
+fi
+
+install -d -m 0755 /var/lib/opaline
+date -Is > "$DONE"
+echo "welcome, $user"

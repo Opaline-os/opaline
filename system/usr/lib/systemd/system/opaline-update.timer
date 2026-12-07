@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for Opaline updates now and then
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=6h
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Wi-Fi, sound, accent color and the rest
+Exec=qs -p /usr/share/opaline/shell ipc call settings open
+Icon=opaline-settings
+Categories=Settings;
+Keywords=wifi;network;bluetooth;sound;volume;brightness;accent;color;theme;

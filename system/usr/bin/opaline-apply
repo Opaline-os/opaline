@@ -1,0 +1,268 @@
+#!/usr/bin/bash
+# Mirrors ~/.config/opaline/settings.json (written by settings) into
+# the places that can't read it themselves: Hyprland, GTK 4 and GTK 3.
+#
+#   opaline-apply             apply, reloading Hyprland if its part changed
+#   opaline-apply --no-reload write files only (used before Hyprland starts)
+#   opaline-apply --detect-lite  print 1 if this machine needs low-power mode
+
+set -euo pipefail
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+settings="$config/opaline/settings.json"
+# Low-power mode: no GPU render node means everything is drawn on the CPU
+# (VMs without 3D, very old hardware), so the expensive glass effects go.
+# OPALINE_LITE=1 or 0 overrides the guess.
+detect_lite() {
+    case "${OPALINE_LITE:-}" in
+        1 | true) echo 1 ;;
+        0 | false) echo 0 ;;
+        *) gpu_is_software && echo 1 || echo 0 ;;
+    esac
+}
+
+# A render node alone proves nothing: VMs without 3D still get one, and Mesa
+# quietly falls back to llvmpipe on it. Ask EGL what it actually renders with.
+gpu_is_software() {
+    local renderers
+    if ! command -v eglinfo >/dev/null; then
+        ! compgen -G "/dev/dri/renderD*" >/dev/null
+        return
+    fi
+    renderers="$(timeout 5 eglinfo -B -p gbm 2>/dev/null | grep -i 'renderer:')"
+    [[ -z "$renderers" ]] && return 0
+    grep -qiE 'llvmpipe|softpipe|swrast|lavapipe' <<<"$renderers"
+}
+
+reload=1
+case "${1:-}" in
+    --no-reload) reload=0 ;;
+    --detect-lite) detect_lite; exit 0 ;;
+esac
+
+read_setting() {
+    # jq default applies when the file, the key, or the whole JSON is missing/bad
+    jq -r "$1" "$settings" 2>/dev/null || echo "$2"
+}
+
+accent=$(read_setting '.accent // "#1f7aec"' "#1f7aec")
+auto=$(read_setting '.autoArrange // false' false)
+solid=$(read_setting '.reduceTransparency // false' false)
+appearance=$(read_setting '.appearance // "light"' light)
+
+[[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]] || accent="#1f7aec"
+[[ "$auto" == true ]] || auto=false
+[[ "$solid" == true ]] || solid=false
+# auto follows the evening, the same 9 pm to 7 am the shell uses
+dark=false
+case "$appearance" in
+    dark) dark=true ;;
+    auto) hour=$((10#$(date +%H))); (( hour >= 21 || hour < 7 )) && dark=true ;;
+esac
+lite=false
+[[ "$(detect_lite)" == 1 ]] && lite=true
+# VM windows (QEMU, UTM) don't show the guest's hardware cursor, so the delta
+# cursor would be invisible there; draw it in software instead
+vm=false
+systemd-detect-virt -q --vm 2>/dev/null && vm=true
+
+# Mouse, touchpad and keyboard: numbers are clamped, names are checked, and
+# anything odd falls back to the default rather than reaching the config.
+number_in() {
+    # $1 value, $2 min, $3 max, $4 default: prints a number between min and max
+    awk -v v="$1" -v lo="$2" -v hi="$3" -v d="$4" 'BEGIN {
+        if (v !~ /^-?[0-9]+(\.[0-9]+)?$/) v = d
+        v += 0; if (v < lo) v = lo; if (v > hi) v = hi; print v }'
+}
+flag() { [[ "$1" == true ]] && echo true || echo false; }
+
+speed=$(number_in "$(read_setting '.pointerSpeed // 0' 0)" -1 1 0)
+accel=$(flag "$(read_setting 'if .pointerAccel == false then false else true end' true)")
+mouse_natural=$(flag "$(read_setting '.mouseNaturalScroll // false' false)")
+pad_natural=$(flag "$(read_setting 'if .touchpadNaturalScroll == false then false else true end' true)")
+scroll=$(number_in "$(read_setting '.scrollSpeed // 1' 1)" 0.25 4 1)
+smooth=$(flag "$(read_setting 'if .smoothScroll == false then false else true end' true)")
+left=$(flag "$(read_setting '.leftHanded // false' false)")
+tap=$(flag "$(read_setting 'if .tapToClick == false then false else true end' true)")
+typing=$(flag "$(read_setting 'if .ignoreTouchpadWhileTyping == false then false else true end' true)")
+cursor=$(number_in "$(read_setting '.cursorSize // 24' 24)" 16 96 24)
+cursor=${cursor%.*}
+delay=$(number_in "$(read_setting '.repeatDelay // 500' 500)" 150 1500 500)
+delay=${delay%.*}
+rate=$(number_in "$(read_setting '.repeatRate // 30' 30)" 5 80 30)
+rate=${rate%.*}
+layout=$(read_setting '.keyboardLayout // "us"' us)
+[[ "$layout" =~ ^[a-z]{2,5}$ ]] || layout=us
+
+# Hyprland ---------------------------------------------------------------
+
+mkdir -p "$config/opaline/hypr"
+state_file="$config/opaline/hypr/state.lua"
+# per-screen resolution and size from Settings > Display, as a Lua table;
+# anything that isn't a plain connector name, mode or number is dropped
+displays=$(jq -r '
+    (.displays // {}) | to_entries
+    | map(select(.key | test("^[A-Za-z0-9_-]+$")))
+    | map("[\"\(.key)\"] = { mode = \"\((.value.mode // "preferred") | tostring | if test("^[0-9]+x[0-9]+@[0-9.]+$") then . else "preferred" end)\", scale = \((.value.scale // null) | if type == "number" and . >= 0.5 and . <= 3 then tostring else "\"auto\"" end) }")
+    | join(", ")' "$settings" 2>/dev/null || true)
+new_state="-- written by opaline-apply; change these in settings
+return { autoArrange = $auto, reduceTransparency = $solid, lite = $lite, vm = $vm, dark = $dark, displays = { $displays },
+  input = { speed = $speed, accel = $accel, mouseNatural = $mouse_natural, touchpadNatural = $pad_natural, scroll = $scroll,
+            smooth = $smooth, leftHanded = $left, tap = $tap, ignoreWhileTyping = $typing, cursor = $cursor,
+            repeatDelay = $delay, repeatRate = $rate, layout = \"$layout\" } }"
+
+if [[ "$(cat "$state_file" 2>/dev/null)" != "$new_state" ]]; then
+    printf '%s\n' "$new_state" > "$state_file"
+    if (( reload )) && [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        hyprctl reload >/dev/null || echo "opaline-apply: hyprctl reload failed, changes land next login" >&2
+    fi
+fi
+
+# the cursor size has to be told to Hyprland and GTK directly; a reload doesn't do it
+cursor_mark="$config/opaline/hypr/cursor-size"
+if [[ "$(cat "$cursor_mark" 2>/dev/null)" != "$cursor" ]]; then
+    echo "$cursor" > "$cursor_mark"
+    gsettings set org.gnome.desktop.interface cursor-size "$cursor" 2>/dev/null || true
+    if (( reload )) && [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        hyprctl setcursor Opaline-Delta "$cursor" >/dev/null 2>&1 || true
+    fi
+fi
+
+# Idle: lock and sleep timers --------------------------------------------
+
+# Only touch the user's hypridle.conf if we wrote it: one they made by hand wins.
+lock_after=$(read_setting '.lockAfter // 10' 10)
+sleep_after=$(read_setting '.sleepAfter // 20' 20)
+[[ "$lock_after" =~ ^[0-9]+$ ]] || lock_after=10
+[[ "$sleep_after" =~ ^[0-9]+$ ]] || sleep_after=20
+idle_file="$config/hypr/hypridle.conf"
+idle_mark="# written by opaline-apply; change these in Settings > Power"
+if [[ ! -e "$idle_file" ]] || head -1 "$idle_file" | grep -qF "$idle_mark"; then
+    mkdir -p "$config/hypr"
+    {
+        echo "$idle_mark"
+        echo "general {"
+        echo "    lock_cmd = qs -p /usr/share/opaline/shell ipc call lock lock"
+        echo "    before_sleep_cmd = loginctl lock-session"
+        echo "    ignore_dbus_inhibit = false"
+        echo "}"
+        if (( lock_after > 0 )); then
+            echo "listener {"
+            echo "    timeout = $((lock_after * 60))"
+            echo "    on-timeout = loginctl lock-session"
+            echo "}"
+        fi
+        if (( sleep_after > 0 )); then
+            echo "listener {"
+            echo "    timeout = $((sleep_after * 60))"
+            echo "    on-timeout = systemctl suspend"
+            echo "}"
+        fi
+    } > "$idle_file.new"
+    if ! cmp -s "$idle_file.new" "$idle_file"; then
+        mv "$idle_file.new" "$idle_file"
+        systemctl --user try-restart hypridle.service 2>/dev/null || true
+    else
+        rm -f "$idle_file.new"
+    fi
+fi
+
+# GTK --------------------------------------------------------------------
+
+# Glass for app windows: libadwaita surfaces go translucent and Hyprland blurs
+# whatever is behind them. Reduce transparency puts the solid paint back.
+if [[ "$solid" == true ]]; then
+    glass=""
+elif [[ "$dark" == true ]]; then
+    glass='
+  --window-bg-color: rgb(30 36 46 / 0.86);
+  --view-bg-color: rgb(24 29 38 / 0.64);
+  --headerbar-bg-color: rgb(30 36 46 / 0.44);
+  --headerbar-backdrop-color: rgb(30 36 46 / 0.34);
+  --sidebar-bg-color: rgb(36 43 55 / 0.60);
+  --sidebar-backdrop-color: rgb(36 43 55 / 0.50);
+  --secondary-sidebar-bg-color: rgb(33 40 51 / 0.52);
+  --dialog-bg-color: rgb(32 38 49 / 0.90);
+  --popover-bg-color: rgb(34 41 52 / 0.92);
+  --card-bg-color: rgb(255 255 255 / 0.06);'
+else
+    glass='
+  --window-bg-color: rgb(250 251 253 / 0.84);
+  --view-bg-color: rgb(255 255 255 / 0.62);
+  --headerbar-bg-color: rgb(250 251 253 / 0.40);
+  --headerbar-backdrop-color: rgb(250 251 253 / 0.30);
+  --sidebar-bg-color: rgb(241 245 250 / 0.58);
+  --sidebar-backdrop-color: rgb(241 245 250 / 0.48);
+  --secondary-sidebar-bg-color: rgb(244 247 251 / 0.50);
+  --dialog-bg-color: rgb(250 251 253 / 0.86);
+  --popover-bg-color: rgb(252 253 255 / 0.88);
+  --card-bg-color: rgb(255 255 255 / 0.66);'
+fi
+
+mkdir -p "$config/gtk-4.0" "$config/gtk-3.0"
+cat > "$config/gtk-4.0/opaline.css" <<CSS
+/* written by opaline-apply: edit gtk.css next to this instead */
+:root {
+  --accent-bg-color: $accent;
+  --accent-fg-color: #ffffff;$glass
+}
+CSS
+
+cat > "$config/gtk-3.0/opaline.css" <<CSS
+/* written by opaline-apply: edit gtk.css next to this instead */
+@define-color accent_bg_color $accent;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color $accent;
+CSS
+
+# libadwaita only recolours running apps through the named accents, so pick
+# the closest one. New windows get the exact hex from the CSS above.
+nearest=$(awk -v hex="${accent#\#}" '
+    function h(s) { return index("0123456789abcdef", tolower(s)) - 1 }
+    function rgb(c, out) { out[1] = h(substr(c,1,1))*16 + h(substr(c,2,1)); out[2] = h(substr(c,3,1))*16 + h(substr(c,4,1)); out[3] = h(substr(c,5,1))*16 + h(substr(c,6,1)) }
+    BEGIN {
+        split("blue 1f7aec teal 119eb4 green 1fb37f yellow e9a400 orange f2741d red e5484d pink e3266f purple 8b5cf6 slate 5b6778", t, " ")
+        rgb(hex, a); best = ""; bestd = 1e9
+        for (i = 1; i < 18; i += 2) {
+            rgb(t[i+1], b); d = (a[1]-b[1])^2 + (a[2]-b[2])^2 + (a[3]-b[3])^2
+            if (d < bestd) { bestd = d; best = t[i] }
+        }
+        print best
+    }')
+gsettings set org.gnome.desktop.interface accent-color "$nearest" 2>/dev/null || true
+
+# light or dark: libadwaita and the portal (which Firefox and Flatpaks ask)
+# read color-scheme; GTK 3 apps need the matching theme name
+if [[ "$dark" == true ]]; then
+    gsettings set org.gnome.desktop.interface color-scheme prefer-dark 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark 2>/dev/null || true
+else
+    gsettings set org.gnome.desktop.interface color-scheme prefer-light 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3 2>/dev/null || true
+fi
+
+# Firefox ----------------------------------------------------------------
+
+# Smooth scrolling is Firefox's own glide, so it gets told in each profile's
+# user.js, inside a block we own (anything else in that file is left alone).
+# Firefox reads user.js at start, so an open window picks it up next launch.
+firefox_prefs() {
+    local file="$1/user.js" begin="// opaline-apply: start" end="// opaline-apply: end"
+    local block
+    block="$begin
+user_pref(\"general.smoothScroll\", $smooth);
+user_pref(\"apz.gtk.kinetic_scroll.enabled\", $smooth);
+$end"
+    if [[ -f "$file" ]] && grep -qF "$begin" "$file"; then
+        awk -v b="$begin" -v e="$end" '$0 == b { skip = 1 } !skip { print } $0 == e { skip = 0 }' "$file" > "$file.new"
+    else
+        cat "$file" > "$file.new" 2>/dev/null || : > "$file.new"
+    fi
+    printf '%s\n' "$block" >> "$file.new"
+    if cmp -s "$file.new" "$file"; then rm -f "$file.new"; else mv "$file.new" "$file"; fi
+}
+for profiles in "$HOME/.mozilla/firefox" "$config/mozilla/firefox"; do
+    for dir in "$profiles"/*/; do
+        if [[ -f "$dir/prefs.js" ]]; then firefox_prefs "${dir%/}"; fi
+    done
+done

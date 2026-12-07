@@ -1,0 +1,23 @@
+# Opaline defaults. Anything people change lands in their own user db.
+
+[org/gnome/desktop/interface]
+font-name='Plus Jakarta Sans 11'
+document-font-name='Plus Jakarta Sans 11'
+icon-theme='Opaline'
+cursor-theme='Opaline-Delta'
+cursor-size=24
+color-scheme='prefer-light'
+accent-color='blue'
+gtk-theme='adw-gtk3'
+enable-hot-corners=false
+
+[org/gnome/desktop/wm/preferences]
+button-layout='appmenu:close'
+
+[org/gnome/nautilus/preferences]
+default-folder-viewer='icon-view'
+
+[org/gnome/desktop/sound]
+theme-name='opaline'
+event-sounds=true
+input-feedback-sounds=false

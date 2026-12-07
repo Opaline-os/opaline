@@ -1,0 +1,5 @@
+# How `bootc install to-disk` lays out a disk (the live USB's installer uses it).
+# Fedora's base image leaves this unset, and without it bootc refuses to
+# install at all. XFS matches what the disk images from build/image.sh get.
+[install.filesystem.root]
+type = "xfs"

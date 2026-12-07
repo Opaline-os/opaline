@@ -1,0 +1,10 @@
+# Remembers what you copy (text and pictures) for Super+Shift+V.
+[Unit]
+Description=Clipboard history
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/wl-paste --watch /usr/bin/cliphist -max-items 200 store
+Restart=on-failure
+RestartSec=2

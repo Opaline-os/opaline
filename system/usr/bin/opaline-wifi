@@ -1,0 +1,50 @@
+#!/usr/bin/bash
+# Wi-Fi for the shell and setup, on top of nmcli.
+#
+#   opaline-wifi list            JSON: ssid, signal (0-100), secure, active, known
+#   opaline-wifi connect SSID    joins it; the password (if any) comes on stdin
+#   opaline-wifi forget SSID
+set -euo pipefail
+
+die() { echo "opaline-wifi: $*" >&2; exit 1; }
+
+list() {
+    local known
+    known="$(nmcli -t -f TYPE,NAME connection show 2>/dev/null | sed -n 's/^802-11-wireless://p')"
+    # IN-USE:SIGNAL:SECURITY:SSID, with ":" inside the SSID escaped as "\:"
+    nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device wifi list --rescan auto 2>/dev/null |
+        while IFS= read -r line; do
+            local inuse="${line%%:*}"; line="${line#*:}"
+            local signal="${line%%:*}"; line="${line#*:}"
+            local security="${line%%:*}"; local ssid="${line#*:}"
+            ssid="${ssid//\\:/:}"; ssid="${ssid//\\\\/\\}"
+            [[ -n "$ssid" ]] || continue
+            local secure=true; [[ -z "$security" || "$security" == "--" ]] && secure=false
+            local is_known=false; grep -Fxq -- "$ssid" <<<"$known" && is_known=true
+            jq -cn --arg ssid "$ssid" --argjson signal "${signal:-0}" --argjson secure "$secure" \
+                --argjson active "$([[ "$inuse" == "*" ]] && echo true || echo false)" --argjson known "$is_known" \
+                '{ssid: $ssid, signal: $signal, secure: $secure, active: $active, known: $known}'
+        done |
+        # the same network shows up once per access point: keep the strongest
+        jq -cs 'group_by(.ssid) | map(max_by(.signal) + {active: any(.[]; .active)}) | sort_by(-(.active | if . then 1 else 0 end), -.signal)'
+}
+
+connect() {
+    local ssid="$1" password=""
+    [[ -n "$ssid" ]] || die "connect needs the network's name"
+    [[ -t 0 ]] || IFS= read -r password || true
+    if [[ -n "$password" ]]; then
+        # --ask reads the secret from stdin, so it never appears in a process list
+        printf '%s\n' "$password" | nmcli --ask --wait 30 device wifi connect "$ssid" >/dev/null
+    else
+        nmcli --wait 30 device wifi connect "$ssid" >/dev/null
+    fi
+}
+
+case "${1:-}" in
+    list) list ;;
+    connect) connect "${2:-}" ;;
+    forget) nmcli connection delete id "${2:?forget needs the network name}" >/dev/null ;;
+    -h | --help | "") sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) die "unknown command '$1' (try --help)" ;;
+esac

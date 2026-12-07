@@ -1,0 +1,6 @@
+// The live USB has one user and nothing to protect: no password prompts.
+polkit.addRule(function (action, subject) {
+    if (subject.user == "liveuser") {
+        return polkit.Result.YES;
+    }
+});

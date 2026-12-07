@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+# The login screen. greetd runs this as its greeter (user greetd), and
+# setup-session runs it as opaline-setup for first-time setup.
+set -u
+
+export XDG_SESSION_TYPE=wayland
+export XCURSOR_THEME=Opaline-Delta
+export XCURSOR_SIZE=24
+export OPALINE_GREETER=1
+OPALINE_LITE="$(opaline-apply --detect-lite)"
+export OPALINE_LITE
+OPALINE_VM=0
+systemd-detect-virt -q --vm 2>/dev/null && OPALINE_VM=1
+export OPALINE_VM
+
+exec start-hyprland -- -c /usr/share/opaline/hypr/greeter.lua

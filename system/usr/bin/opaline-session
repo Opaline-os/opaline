@@ -1,0 +1,41 @@
+#!/usr/bin/bash
+# Starts an Opaline desktop. greetd (or any display manager, through
+# opaline.desktop) runs this after login.
+
+set -u
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+mkdir -p "$config/opaline/hypr"
+
+# a place for the user's own Hyprland tweaks, created once and never touched again
+[[ -e "$config/opaline/hypr/user.lua" ]] || cp /usr/share/opaline/hypr/user.lua "$config/opaline/hypr/user.lua"
+
+# GTK reads gtk.css; ours goes in through an import so people can still add to it
+for v in 3.0 4.0; do
+    mkdir -p "$config/gtk-$v"
+    css="$config/gtk-$v/gtk.css"
+    if [[ ! -e "$css" ]]; then
+        printf '@import url("opaline.css");\n\n/* your own tweaks go below */\n' > "$css"
+    fi
+done
+
+opaline-apply --no-reload || echo "opaline-session: opaline-apply failed, starting with defaults" >&2
+
+export XDG_CURRENT_DESKTOP=Hyprland
+export XDG_SESSION_DESKTOP=opaline
+export XDG_SESSION_TYPE=wayland
+
+# Hyprland picks its cursor once, at launch, from these. Setting them in the
+# config is too late for the compositor's own pointer.
+OPALINE_LITE="$(opaline-apply --detect-lite)"
+export OPALINE_LITE
+
+export XCURSOR_THEME=Opaline-Delta
+export XCURSOR_SIZE=24
+
+start-hyprland -- -c /usr/share/opaline/hypr/hyprland.lua
+status=$?
+
+# take the portals and friends down with us, so the next login starts clean
+systemctl --user stop opaline-session.target 2>/dev/null
+exit "$status"

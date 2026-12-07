@@ -1,0 +1,4 @@
+#%PAM-1.0
+# Used by the opaline lock screen to check your password.
+auth       include      system-auth
+account    include      system-auth

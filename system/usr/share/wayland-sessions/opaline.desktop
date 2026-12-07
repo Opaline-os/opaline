@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Opaline
+Comment=The frosted glass desktop
+Exec=opaline-session
+Type=Application
+DesktopNames=Hyprland;opaline

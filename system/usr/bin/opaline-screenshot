@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Takes a screenshot, saves it to ~/Pictures/Screenshots and copies it.
+#
+#   opaline-screenshot area     drag to pick a region (Super+S or Print)
+#   opaline-screenshot screen   the whole screen (Super+Shift+S or Shift+Print)
+#   opaline-screenshot window   the focused window
+set -u
+
+target="${1:-area}"
+case "$target" in
+    area | screen | window) ;;
+    -h | --help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "opaline-screenshot: pick area, screen or window (not '$target')" >&2; exit 1 ;;
+esac
+[[ "$target" == screen ]] && target=output
+
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots"
+mkdir -p "$dir"
+file="$dir/Screenshot $(date '+%Y-%m-%d at %H.%M.%S').png"
+
+# backing out of the region picker isn't an error, just nothing to do
+XDG_SCREENSHOTS_DIR="$dir" grimblast copysave "$target" "$file" >/dev/null 2>&1 || exit 0
+[[ -f "$file" ]] || exit 0
+
+opaline-sound screen-capture &
+notify-send -a Screenshots -i "$file" -h boolean:suppress-sound:true \
+    "Screenshot saved" "It's in Pictures/Screenshots, and on your clipboard."

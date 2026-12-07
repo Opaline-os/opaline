@@ -1,0 +1,27 @@
+// First-time setup runs as the opaline-setup account (see
+// /usr/lib/sysusers.d/opaline-setup.conf), before anyone has an account to
+// type an admin password for. Until setup is done, that account may run
+// exactly one program as root, and may join Wi-Fi. Afterwards it gets nothing.
+function setupPending() {
+    try {
+        polkit.spawn(["/usr/bin/test", "!", "-e", "/var/lib/opaline/setup-done"]);
+        return true;
+    } catch (done) {
+        return false;
+    }
+}
+
+polkit.addRule(function (action, subject) {
+    if (subject.user != "opaline-setup")
+        return polkit.Result.NOT_HANDLED;
+
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "/usr/libexec/opaline/setup-finish" &&
+        setupPending()) {
+        return polkit.Result.YES;
+    }
+    if (action.id.indexOf("org.freedesktop.NetworkManager.") == 0 && setupPending())
+        return polkit.Result.YES;
+
+    return polkit.Result.NOT_HANDLED;
+});

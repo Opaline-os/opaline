@@ -1,0 +1,20 @@
+# Show the boot screen and nothing else: no kernel chatter, no udev or systemd
+# status lines, no blinking console cursor. The console only takes over the
+# screen once something prints, so with all of it quiet the firmware logo
+# goes straight to the boot screen. Serial consoles (VMs, servers) would
+# otherwise force Plymouth into text mode.
+#
+# Settings > Advanced > "Show messages while starting up" takes these back out
+# (see /usr/libexec/opaline/boot-messages, which keeps the same list).
+kargs = [
+    "rhgb",
+    "quiet",
+    "splash",
+    "loglevel=3",
+    "rd.udev.log_level=3",
+    "udev.log_level=3",
+    "rd.systemd.show_status=false",
+    "systemd.show_status=false",
+    "vt.global_cursor_default=0",
+    "plymouth.ignore-serial-consoles",
+]

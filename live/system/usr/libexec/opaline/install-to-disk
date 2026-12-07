@@ -1,0 +1,67 @@
+#!/usr/bin/bash
+# Installs Opaline onto a whole disk, erasing it. Runs as root (the live
+# session's installer calls it through pkexec).
+#
+#   install-to-disk DEVICE [--encrypt]
+#
+# Prints "step: <what>" lines as it goes so the installer can show progress.
+set -euo pipefail
+
+die() { echo "error: $*" >&2; exit 1; }
+step() { echo "step: $*"; }
+
+[[ $EUID -eq 0 ]] || die "needs to run as root"
+
+# a laptop that sleeps (or a lid that closes) halfway through leaves a disk
+# that boots nothing, so hold all of that off until we're done
+if [[ -z "${OPALINE_INHIBITED:-}" ]] && command -v systemd-inhibit >/dev/null; then
+    OPALINE_INHIBITED=1 exec systemd-inhibit --what=sleep:idle:shutdown:handle-lid-switch \
+        --who="Opaline installer" --why="Installing Opaline" --mode=block "$0" "$@"
+fi
+
+device="${1:-}"
+encrypt=false
+[[ "${2:-}" == --encrypt ]] && encrypt=true
+
+# never trust the UI alone: re-check that this is a disk we're allowed to erase
+[[ "$device" =~ ^/dev/[a-zA-Z0-9]+$ && -b "$device" ]] || die "'$device' isn't a disk"
+opaline-disks | jq -e --arg d "$device" 'any(.[]; .path == $d)' >/dev/null ||
+    die "$device can't be installed to (it's the install stick, too small, or read-only)"
+
+# an OCI directory, read in place (an archive would be unpacked into RAM first)
+source_image=/run/initramfs/live/images/opaline
+[[ -r "$source_image/index.json" ]] || die "can't find the system image on the install stick ($source_image)"
+
+args=(--wipe --skip-fetch-check --source-imgref "oci:$source_image:latest")
+# where updates come from, if this build was told
+if [[ -r /usr/lib/opaline/update-image ]]; then
+    args+=(--target-imgref "$(cat /usr/lib/opaline/update-image)")
+fi
+if $encrypt; then
+    [[ -e /sys/class/tpm/tpm0 ]] || die "this computer has no TPM, so the disk can't unlock itself"
+    args+=(--block-setup tpm2-luks)
+fi
+
+step "Getting the disk ready"
+swapoff -a 2>/dev/null || true
+# anything from the disk that's mounted in the live session has to let go first
+lsblk -nrpo NAME,MOUNTPOINT "$device" | awk '$2 != "" {print $1}' | xargs -r umount -l 2>/dev/null || true
+
+step "Copying Opaline"
+# bootc does the real work; its own output goes to the log for when things go wrong
+bootc install to-disk "${args[@]}" "$device" 2>&1 | while IFS= read -r line; do
+    echo "log: $line"
+    case "$line" in
+        *"Initializing ostree"*|*"Deploying"*) echo "step: Copying Opaline" ;;
+        *"Installing bootloader"*|*bootupd*) echo "step: Setting up startup" ;;
+        *"Trimming"*|*"Finalizing"*|*"Installation complete"*) echo "step: Finishing up" ;;
+    esac
+done
+status="${PIPESTATUS[0]}"
+if [[ "$status" -ne 0 ]]; then
+    # bootc's own words are in the log (Details); this is the bit people read
+    die "Opaline couldn't be copied onto the disk. Details has what went wrong, and trying again often helps"
+fi
+
+sync
+step "Done"

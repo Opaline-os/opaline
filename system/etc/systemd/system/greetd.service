@@ -1,0 +1,33 @@
+# greetd, with the boot screen handed straight to the login screen.
+#
+# The packaged unit waits for Plymouth to quit completely before starting, and
+# in that gap the text console is on screen. This copy does what GDM does:
+# Plymouth stops drawing (but leaves its last frame up) right before the login
+# screen starts, then quits without clearing the screen, so the pebble is
+# showing until the login screen draws over it. A copy rather than a drop-in
+# because drop-ins can't take an After= back out.
+
+[Unit]
+Description=Greeter daemon
+After=systemd-user-sessions.service plymouth-start.service plymouth-quit.service
+After=getty@tty1.service kmsconvt@tty1.service
+Conflicts=getty@tty1.service kmsconvt@tty1.service plymouth-quit.service
+# if the login screen can't start, at least get the boot screen out of the way
+OnFailure=plymouth-quit.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/plymouth deactivate
+ExecStart=greetd
+ExecStartPost=-/usr/bin/plymouth quit --retain-splash
+IgnoreSIGPIPE=no
+SendSIGHUP=yes
+TimeoutStopSec=30s
+KeyringMode=shared
+Restart=always
+RestartSec=1
+StartLimitBurst=5
+StartLimitInterval=30
+
+[Install]
+Alias=display-manager.service

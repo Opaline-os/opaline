@@ -1,0 +1,12 @@
+# Live USB: straight into the desktop as liveuser. Logging out lands on the
+# normal login screen, where liveuser has no password.
+[terminal]
+vt = 1
+
+[initial_session]
+command = "opaline-session"
+user = "liveuser"
+
+[default_session]
+command = "opaline-greeter"
+user = "greetd"

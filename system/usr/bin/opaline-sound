@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Plays one of Opaline's UI sounds, unless they're switched off in Settings.
+#
+#   opaline-sound NAME      e.g. audio-volume-change, screen-capture, bell
+#
+# The sounds live in /usr/share/sounds/opaline/stereo/ (made by art/sounds.py).
+set -u
+
+name="${1:-}"
+if [[ -z "$name" || "$name" == -h || "$name" == --help ]]; then
+    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+fi
+
+settings="${XDG_CONFIG_HOME:-$HOME/.config}/opaline/settings.json"
+if [[ -f "$settings" ]] && [[ "$(jq -r '.uiSounds != false' "$settings" 2>/dev/null)" == false ]]; then
+    exit 0
+fi
+
+file="/usr/share/sounds/opaline/stereo/$name.wav"
+[[ -f "$file" ]] || { echo "opaline-sound: there's no sound called '$name' in ${file%/*}" >&2; exit 1; }
+exec pw-play --media-role=Notification "$file"

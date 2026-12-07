@@ -1,0 +1,10 @@
+# Night Light's color filter. It starts neutral; the shell warms it up.
+[Unit]
+Description=Night Light
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/hyprsunset --identity
+Restart=on-failure
+RestartSec=2

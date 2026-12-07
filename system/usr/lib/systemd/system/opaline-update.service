@@ -1,0 +1,13 @@
+[Unit]
+Description=Download Opaline updates (applied on next restart)
+Documentation=file:///usr/share/opaline/README.md
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/run/ostree-booted
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/opaline/update check
+# a big download shouldn't make the laptop feel slow
+Nice=10
+IOSchedulingClass=idle

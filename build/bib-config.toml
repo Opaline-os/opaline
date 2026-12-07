@@ -1,0 +1,8 @@
+# bootc-image-builder settings for TEST disks only (plain build/image.sh).
+# The password below is a throwaway for local VMs. Real installs make their
+# own user in the installer.
+
+[[customizations.user]]
+name = "tester"
+password = "glass"
+groups = ["wheel"]

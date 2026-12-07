@@ -1,0 +1,11 @@
+# So Settings knows what's booted from the start, before the first check.
+[Unit]
+Description=Note which Opaline version is running
+ConditionPathExists=/run/ostree-booted
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/opaline/update status
+
+[Install]
+WantedBy=multi-user.target

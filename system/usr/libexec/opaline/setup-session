@@ -1,0 +1,12 @@
+#!/usr/bin/bash
+# greetd runs this as opaline-setup, first thing on every boot. Setup shows
+# until it's done (if it ever crashes, it comes right back); once
+# /var/lib/opaline/setup-done exists the session ends and greetd shows the
+# login screen, with the new account picked.
+set -u
+
+export OPALINE_SETUP_SESSION=1
+until [[ -e /var/lib/opaline/setup-done ]]; do
+    opaline-greeter 2>&1 | systemd-cat -t opaline-setup
+    [[ -e /var/lib/opaline/setup-done ]] || sleep 1
+done

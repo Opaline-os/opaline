@@ -1,0 +1,12 @@
+# The installer card on the live USB. Comes up with the desktop; closing it
+# ("Try it first") just stops it, and the Install Opaline app starts it again.
+[Unit]
+Description=Opaline installer
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/qs -p /usr/share/opaline/shell/live.qml
+
+[Install]
+WantedBy=opaline-session.target
