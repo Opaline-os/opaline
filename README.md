@@ -85,6 +85,10 @@ The test disk logs straight in as `tester` (password `glass`; see
 hands UTM a copy with the test account wiped, like a brand new computer
 (`build/oobe.sh` alone does the same in a QEMU window).
 
+Once the UTM VM exists, `build/utm.sh` won't touch its disk again, so set it up
+and live in it. `UTM_FRESH=1` in front of either command starts it over from
+scratch, and everything inside is gone.
+
 On Linux you can skip the VM and run the `podman build` and
 `bootc-image-builder` steps from `build/image.sh` directly.
 

@@ -7,8 +7,9 @@
 # UTM_DISK=path uses that disk instead of out/opaline.qcow2 (build/oobe.sh --utm
 # hands over one that starts at first-time setup).
 #
-# Needs UTM (https://mac.getutm.app). Each run gives the VM a fresh copy of the
-# built disk, so anything you did inside it is reset.
+# Needs UTM (https://mac.getutm.app). Once the VM has a disk this leaves it
+# alone, since people end up living in that VM. UTM_FRESH=1 swaps in a fresh
+# copy of the built disk, which throws away everything inside it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,6 +19,12 @@ VARS="$(brew --prefix qemu 2>/dev/null || echo /opt/homebrew)/share/qemu/edk2-ar
 
 [[ -f "$IMAGE" ]] || { echo "utm.sh: no $IMAGE yet. Run build/image.sh first." >&2; exit 1; }
 [[ -d /Applications/UTM.app ]] || { echo "utm.sh: UTM isn't installed (https://mac.getutm.app)." >&2; exit 1; }
+
+if [[ -f "$BUNDLE/Data/disk.qcow2" && "${UTM_FRESH:-}" != 1 ]]; then
+  echo "utm.sh: the opaline VM already has a disk, and whatever's set up in it. Leaving it alone." >&2
+  echo "        To start over from a fresh copy (everything inside is lost): UTM_FRESH=1 build/utm.sh" >&2
+  exit 1
+fi
 
 if /Applications/UTM.app/Contents/MacOS/utmctl status opaline 2>/dev/null | grep -qE "started|starting|paused"; then
   echo "utm.sh: the opaline VM is running in UTM. Shut it down first, then run this again." >&2
