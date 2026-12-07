@@ -83,9 +83,12 @@ fi
 
 # The ISO's files get labeled for SELinux here, and the builder's kernel only
 # accepts labels its own loaded policy knows. If the image's policy is newer,
-# labeling fails on whatever types it added, so keep the builder caught up.
+# or it has policy modules the builder doesn't (flatpak-selinux and friends),
+# labeling fails on whatever types those add, so give the builder the same.
 echo "matching the builder's SELinux policy to the image's"
-"$VM" ssh "sudo dnf -y -q upgrade selinux-policy-targeted >/dev/null"
+modules="$("$VM" ssh "sudo podman run --rm --platform $platform $system rpm -qa '*-selinux' --qf '%{NAME}\n'" | sort -u | tr '\n' ' ')"
+"$VM" ssh "sudo dnf -y -q install --skip-unavailable selinux-policy-targeted $modules >/dev/null &&
+  sudo dnf -y -q upgrade selinux-policy-targeted $modules >/dev/null"
 
 echo "making the ISO"
 "$VM" ssh "set -e; cd ~/opaline
