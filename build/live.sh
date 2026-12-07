@@ -48,6 +48,10 @@ case "$ARCH" in
   *) echo "live.sh: ARCH is aarch64 or x86_64, not '$ARCH'" >&2; exit 1 ;;
 esac
 
+# Rosetta can't run bootc's image check (see the end of the Containerfile)
+lint_arg=""
+[[ "${BUILDER:-qemu}" == rosetta && "$ARCH" == x86_64 ]] && lint_arg="--build-arg LINT=0"
+
 system=localhost/opaline:latest$suffix
 live=localhost/opaline-live:latest$suffix
 iso="opaline-live-$ARCH.iso"
@@ -62,7 +66,7 @@ fi
 "$VM" sync
 
 echo "building the system image ($system, version $version, updates from ${image:-nowhere})"
-"$VM" ssh "cd ~/opaline && sudo podman build --layers --platform $platform --build-arg OPALINE_VERSION=$version --build-arg OPALINE_IMAGE=$image $source_label -t $system ."
+"$VM" ssh "cd ~/opaline && sudo podman build --layers --platform $platform --build-arg OPALINE_VERSION=$version --build-arg OPALINE_IMAGE=$image $lint_arg $source_label -t $system ."
 
 echo "building the live layer on top ($live)"
 "$VM" ssh "cd ~/opaline/live && sudo podman build --layers --platform $platform --build-arg BASE=$system $key_arg -t $live ."

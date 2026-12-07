@@ -137,4 +137,8 @@ RUN sed -i '/^IMAGE_ID=/d; /^IMAGE_VERSION=/d' /usr/lib/os-release; \
     if [ -n "$OPALINE_IMAGE" ]; then mkdir -p /usr/lib/opaline && printf '%s\n' "$OPALINE_IMAGE" > /usr/lib/opaline/update-image; \
     else rm -f /usr/lib/opaline/update-image; fi
 
-RUN bootc container lint
+# Checks this is a proper bootc image. Rosetta doesn't implement a system call
+# the check needs, so x86_64 builds through it pass LINT=0; the ARM build
+# checks the same Containerfile.
+ARG LINT=1
+RUN if [ "$LINT" = 1 ]; then bootc container lint; fi
