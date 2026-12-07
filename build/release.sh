@@ -14,6 +14,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VM="$ROOT/build/vm.sh"
+# the Rosetta builder runs x86_64 at close to native speed, and both
+# architectures have to end up in one builder to be pushed together
+export BUILDER="${BUILDER:-rosetta}"
 ARCHES="${ARCHES:-x86_64 aarch64}"
 version="${OPALINE_VERSION:-$(date +%Y.%m.%d)}"
 # GitHub won't take a release file of 2 GiB or more
@@ -28,6 +31,7 @@ done
 
 # --- before spending an hour building, check the boring stuff --------------
 command -v gh >/dev/null || die "needs the GitHub CLI: brew install gh"
+[[ "$BUILDER" != rosetta ]] || command -v vfkit >/dev/null || die "needs vfkit for the Rosetta builder: brew install vfkit (or BUILDER=qemu, which is much slower)"
 gh auth status >/dev/null 2>&1 || die "gh isn't logged in: gh auth login --scopes write:packages"
 gh api -i user 2>/dev/null | grep -qi '^x-oauth-scopes:.*write:packages' ||
   die "gh can't push images yet: gh auth refresh --scopes write:packages"

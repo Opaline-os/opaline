@@ -120,11 +120,19 @@ model is supported there first), and then it boots the stick like any other
 laptop. The keyboard's Search key is Super. Sound on some Chromebook models
 needs extra work under any Linux.
 
-To build the ISO yourself, `ARCH=x86_64 build/live.sh` makes
-`out/opaline-live-x86_64.iso` (add `ONLINE=1` for the small downloading kind). It's a cross-build from an ARM Mac, so it takes
-a while (the package install runs under emulation). Once it's on the laptop,
-nothing is emulated. To try the installer in a VM first: `build/live.sh`, then
-`LIVE=1 build/run.sh` boots the stick next to an empty disk, and `INSTALLED=1
+To build the ISO yourself:
+
+```bash
+brew install vfkit                                 # once
+BUILDER=rosetta ARCH=x86_64 build/live.sh          # -> out/opaline-live-x86_64.iso
+```
+
+`BUILDER=rosetta` builds in a second VM that runs x86_64 programs through
+Rosetta, which is many times faster than the default builder's emulation. Add
+`ONLINE=1` for the small kind that downloads Opaline while it installs.
+
+To try the installer in a VM first: `build/live.sh`, then `LIVE=1
+build/run.sh` boots the stick next to an empty disk, and `INSTALLED=1
 build/run.sh` boots what got installed.
 
 ## Updates
@@ -148,12 +156,13 @@ gh auth login --scopes write:packages            # once
 OPALINE_VERSION=2026.12.07 build/release.sh
 ```
 
-That builds Opaline for x86_64 and ARM, pushes the system to ghcr.io (which
+That builds Opaline for x86_64 and ARM on the Rosetta builder (so it needs
+`brew install vfkit` too), pushes the system to ghcr.io (which
 is what installed computers update from), and makes a GitHub release with
 both ISOs and their checksums. It refuses to run with uncommitted changes, so
 a release is always exactly what's in git. The very first time, GitHub makes
 the image private; the script stops and gives you the link to flip it to
-public. Expect it to take an hour or two, mostly the x86_64 build.
+public.
 
 ## Testing it
 
