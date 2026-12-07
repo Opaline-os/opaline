@@ -2,14 +2,18 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Puts Opaline on this computer's disk: pick the disk, say yes to erasing it,
-// watch it hop, restart. The account and the rest get set up on first boot.
+// Puts Opaline on this computer's disk: get online (it downloads while it
+// installs), pick the disk, say yes to erasing it, watch it hop, restart. The
+// account and the rest get set up on first boot.
 Item {
     id: root
 
     signal dismissed
 
-    readonly property var steps: ["welcome", "disk", "confirm", "installing", "done"]
+    // "online" only shows up for a computer that wasn't online when Install got
+    // clicked, and stays once it has, so the dots don't jump around
+    property bool askOnline: false
+    readonly property var steps: askOnline ? ["welcome", "online", "disk", "confirm", "installing", "done"] : ["welcome", "disk", "confirm", "installing", "done"]
     property int step: 0
     readonly property string page: steps[step]
 
@@ -22,6 +26,8 @@ Item {
 
     property string stage: ""
     property real progress: 0
+    property real downloaded: 0
+    property real downloadSize: 0
     property var log: []
     property string failure: ""
     // install-to-disk's own "error:" line, written for people; bootc's raw
@@ -123,7 +129,9 @@ Item {
         reason = "";
         showLog = false;
         log = [];
-        stage = "Getting the disk ready";
+        downloaded = 0;
+        downloadSize = 0;
+        stage = "Checking the internet connection";
         progress = 0.02;
         go("installing");
         const args = ["pkexec", "/usr/libexec/opaline/install-to-disk", disk.path];
@@ -133,9 +141,13 @@ Item {
         worker.running = true;
     }
 
+    // the download is most of the wait, so it gets most of the bar
+    readonly property real downloadFrom: 0.06
+    readonly property real downloadTo: 0.82
     readonly property var stageAt: ({
+            "Checking the internet connection": 0.02,
             "Getting the disk ready": 0.04,
-            "Copying Opaline": 0.1,
+            "Downloading Opaline": 0.06,
             "Setting up startup": 0.88,
             "Finishing up": 0.95,
             "Done": 1
@@ -149,6 +161,14 @@ Item {
                     const s = line.slice(6);
                     root.stage = s;
                     root.progress = Math.max(root.progress, root.stageAt[s] || root.progress);
+                } else if (line.startsWith("download: ")) {
+                    // "download: <bytes so far> <bytes in all>"
+                    const [got, all] = line.slice(10).split(" ").map(Number);
+                    if (all > 0 && root.stage === "Downloading Opaline") {
+                        root.downloaded = Math.min(got, all);
+                        root.downloadSize = all;
+                        root.progress = Math.max(root.progress, root.downloadFrom + (root.downloadTo - root.downloadFrom) * root.downloaded / all);
+                    }
                 } else if (line.startsWith("log: ")) {
                     root.keep(line.slice(5));
                 }
@@ -179,10 +199,11 @@ Item {
         log = next.length > 200 ? next.slice(next.length - 200) : next;
     }
 
-    // bootc doesn't say how far along it is, so while copying, creep toward
-    // the next stage: quick at first, slowing as it goes, never past it
+    // after the last byte comes in, bootc still has to unpack and write it all,
+    // and says nothing while it does, so creep toward the next stage: quick at
+    // first, slowing as it goes, never past it
     Timer {
-        running: root.page === "installing" && root.failure === "" && root.stage === "Copying Opaline"
+        running: root.page === "installing" && root.failure === "" && root.stage === "Downloading Opaline"
         interval: 500
         repeat: true
         onTriggered: root.progress += (0.86 - root.progress) * 0.006
@@ -217,7 +238,7 @@ Item {
             width: 34
             height: 34
             radius: 17
-            visible: root.page === "welcome" || root.page === "disk"
+            visible: root.page === "welcome" || root.page === "online" || root.page === "disk"
             color: closeHover.hovered ? Theme.surface(0.8) : "transparent"
             Glyph {
                 anchors.centerIn: parent
@@ -288,6 +309,7 @@ Item {
                     }
                     sourceComponent: ({
                             welcome: welcomePage,
+                            online: onlinePage,
                             disk: diskPage,
                             confirm: confirmPage,
                             installing: installingPage,
@@ -303,14 +325,14 @@ Item {
             height: 44
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 28
-            visible: root.page === "disk" || root.page === "confirm" || root.page === "installing" && root.failure !== ""
+            visible: root.page === "online" || root.page === "disk" || root.page === "confirm" || root.page === "installing" && root.failure !== ""
 
             PillButton {
                 anchors.left: parent.left
                 primary: false
                 text: "Back"
                 implicitWidth: 100
-                onClicked: root.go(root.page === "installing" ? "confirm" : root.page === "confirm" ? "disk" : "welcome")
+                onClicked: root.go(root.page === "installing" ? "confirm" : root.steps[root.step - 1])
             }
             PillButton {
                 anchors.right: parent.right
@@ -319,6 +341,13 @@ Item {
                 text: root.showLog ? "Hide details" : "Details"
                 implicitWidth: 130
                 onClicked: root.showLog = !root.showLog
+            }
+            PillButton {
+                anchors.right: parent.right
+                visible: root.page === "online"
+                text: "Continue"
+                enabled: Net.online
+                onClicked: root.go("disk")
             }
             PillButton {
                 anchors.right: parent.right
@@ -443,9 +472,30 @@ Item {
                     PillButton {
                         text: "Install Opaline"
                         implicitWidth: 180
-                        onClicked: root.go("disk")
+                        onClicked: {
+                            root.askOnline = root.askOnline || !Net.online;
+                            root.go(root.askOnline ? "online" : "disk");
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    Component {
+        id: onlinePage
+        Item {
+            Heading {
+                id: onlineHead
+                title: Net.online ? "You're online" : "Get online first"
+                subtitle: Net.online ? "Opaline downloads while it installs, and this connection will do nicely. On to the disk." : Net.wifi === null ? "Opaline downloads while it installs (about 2 GB), and this computer has no Wi-Fi. Plug in a network cable and it'll notice." : "Opaline downloads while it installs, about 2 GB. Pick your Wi-Fi."
+            }
+            WifiPicker {
+                anchors.top: onlineHead.bottom
+                anchors.topMargin: 20
+                width: parent.width
+                height: parent.height - onlineHead.height - 20
+                visible: Net.wifi !== null
             }
         }
     }
@@ -707,7 +757,7 @@ Item {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: root.failure ? root.failure : "This takes a few minutes. Keep the laptop plugged in and the USB stick where it is."
+                    text: root.failure ? root.failure : (root.stage === "Downloading Opaline" && root.downloadSize > 0 && root.downloaded < root.downloadSize ? (root.downloaded / 1e9).toFixed(1) + " of " + (root.downloadSize / 1e9).toFixed(1) + " GB. " : "") + "Keep the laptop plugged in and online, and the USB stick where it is."
                     color: root.failure ? Theme.danger : Theme.ink2
                     font.family: Theme.font
                     font.pixelSize: 14

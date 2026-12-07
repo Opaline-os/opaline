@@ -127,8 +127,13 @@ RUN set -eu; \
 # README). Last, so a new version only redoes this tiny layer. bootc and
 # Settings > Updates read the label; fastfetch and friends read os-release.
 ARG OPALINE_VERSION=dev
+# Where installs get Opaline from and look for updates (ghcr.io/you/opaline:latest).
+# build/release.sh sets it; local builds leave it out and stay put.
+ARG OPALINE_IMAGE=""
 LABEL org.opencontainers.image.version="$OPALINE_VERSION"
 RUN sed -i '/^IMAGE_ID=/d; /^IMAGE_VERSION=/d' /usr/lib/os-release; \
-    printf 'IMAGE_ID=opaline\nIMAGE_VERSION="%s"\n' "$OPALINE_VERSION" >> /usr/lib/os-release
+    printf 'IMAGE_ID=opaline\nIMAGE_VERSION="%s"\n' "$OPALINE_VERSION" >> /usr/lib/os-release; \
+    if [ -n "$OPALINE_IMAGE" ]; then mkdir -p /usr/lib/opaline && printf '%s\n' "$OPALINE_IMAGE" > /usr/lib/opaline/update-image; \
+    else rm -f /usr/lib/opaline/update-image; fi
 
 RUN bootc container lint

@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Ships a release, Update Monday style: builds Opaline for each architecture,
+# pushes the system to ghcr.io (where the installer downloads it from and where
+# installed computers get their updates), and puts the live USB ISOs on a
+# GitHub release.
+#
+#   build/release.sh                             version is today's date
+#   OPALINE_VERSION=2026.12.07 build/release.sh  name it after the Monday it ships
+#   ARCHES=x86_64 build/release.sh               just one architecture
+#
+# Needs gh logged in with permission to push images:
+#   gh auth login --scopes write:packages
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VM="$ROOT/build/vm.sh"
+ARCHES="${ARCHES:-x86_64 aarch64}"
+version="${OPALINE_VERSION:-$(date +%Y.%m.%d)}"
+# GitHub won't take a release file of 2 GiB or more
+max_bytes=$((2 * 1024 * 1024 * 1024 - 1))
+
+die() { echo "release.sh: $*" >&2; exit 1; }
+
+[[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || die "OPALINE_VERSION '$version' has odd characters in it"
+for arch in $ARCHES; do
+  [[ "$arch" == x86_64 || "$arch" == aarch64 ]] || die "ARCHES takes x86_64 and aarch64, not '$arch'"
+done
+
+# --- before spending an hour building, check the boring stuff --------------
+command -v gh >/dev/null || die "needs the GitHub CLI: brew install gh"
+gh auth status >/dev/null 2>&1 || die "gh isn't logged in: gh auth login --scopes write:packages"
+gh api -i user 2>/dev/null | grep -qi '^x-oauth-scopes:.*write:packages' ||
+  die "gh can't push images yet: gh auth refresh --scopes write:packages"
+
+cd "$ROOT"
+[[ -z "$(git status --porcelain)" ]] || die "there are uncommitted changes; a release should be exactly what's committed"
+origin="$(git remote get-url origin 2>/dev/null)" || die "no 'origin' remote; push this repo to GitHub first"
+[[ "$origin" =~ github\.com[:/]([^/]+)/([^/.]+) ]] || die "origin ($origin) isn't on GitHub"
+repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+owner="$(gh api user -q .login | tr '[:upper:]' '[:lower:]')"
+image="ghcr.io/$owner/opaline"
+tag="v$version"
+gh release view "$tag" --repo "$repo" >/dev/null 2>&1 && die "$tag is already out; pick another OPALINE_VERSION"
+
+echo "releasing Opaline $version ($ARCHES) to $image and github.com/$repo"
+git push origin HEAD
+
+# --- build: each live.sh run also builds that architecture's system image ---
+isos=()
+for arch in $ARCHES; do
+  echo
+  echo "=== $arch"
+  ARCH="$arch" OPALINE_VERSION="$version" OPALINE_IMAGE="$image:latest" "$ROOT/build/live.sh"
+  iso="out/opaline-live-$arch.iso"
+  size="$(stat -f %z "$iso")"
+  ((size <= max_bytes)) || die "$iso is $((size / 1024 / 1024)) MB, over GitHub's 2 GB limit for release files"
+  isos+=("$iso")
+done
+
+# --- push the system: one name, every architecture -------------------------
+echo
+echo "pushing the system to $image"
+gh auth token | "$VM" ssh "sudo podman login ghcr.io --username $owner --password-stdin >/dev/null"
+trap '"$VM" ssh "sudo podman logout ghcr.io" >/dev/null 2>&1 || true' EXIT
+images=""
+for arch in $ARCHES; do
+  if [[ "$arch" == x86_64 ]]; then images+=" localhost/opaline:latest-x86_64"; else images+=" localhost/opaline:latest"; fi
+done
+"$VM" ssh "set -e
+  sudo podman manifest rm opaline-release >/dev/null 2>&1 || true
+  sudo podman manifest create opaline-release >/dev/null
+  for i in $images; do sudo podman manifest add opaline-release containers-storage:\$i >/dev/null; done
+  for t in $version latest; do
+    sudo podman manifest push --all --compression-format gzip opaline-release docker://$image:\$t
+  done
+  sudo podman manifest rm opaline-release >/dev/null"
+
+# The first push makes a private package, and the installer can't download a
+# private one. GitHub only lets you flip that on the website.
+public() {
+  local token
+  token="$(curl -fsS "https://ghcr.io/token?scope=repository:$owner/opaline:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+  [[ -n "$token" ]] && curl -fsS -o /dev/null -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.index.v1+json" "https://ghcr.io/v2/$owner/opaline/manifests/latest"
+}
+until public; do
+  echo
+  echo "The image is private, so installers can't download it. Make it public (once, ever):"
+  echo "  https://github.com/users/$owner/packages/container/opaline/settings"
+  echo "  -> Danger Zone -> Change visibility -> Public"
+  [[ -t 0 ]] || die "run this again once it's public"
+  read -r -p "Press Enter once it's public... "
+done
+
+# --- the release ------------------------------------------------------------
+echo
+echo "making the GitHub release"
+(cd out && shasum -a 256 "${isos[@]#out/}") > out/SHA256SUMS
+notes="$(cat <<EOF
+Opaline $version.
+
+**Which one?** Almost every laptop and desktop is \`x86_64\` (Intel or AMD). \`aarch64\` is for ARM machines and for VMs on an Apple Silicon Mac.
+
+1. Flash the ISO to a USB stick (8 GB or bigger) with [Fedora Media Writer](https://fedoraproject.org/workstation/download) or [balenaEtcher](https://etcher.balena.io).
+2. Boot from it (usually F12, F2 or Esc right at power-on). It's UEFI-only, and Secure Boot can stay on.
+3. Try it, then hit Install. It downloads Opaline as it installs (about 2 GB), so have Wi-Fi or a cable handy.
+
+Already running Opaline? You'll get this one on its own, through Settings > Updates.
+
+To check the download: \`shasum -a 256 -c SHA256SUMS\` (or \`sha256sum -c SHA256SUMS\` on Linux).
+EOF
+)"
+gh release create "$tag" "${isos[@]}" out/SHA256SUMS --repo "$repo" \
+  --target "$(git rev-parse HEAD)" --title "Opaline $version" --notes "$notes"
+
+echo
+echo "out: https://github.com/$repo/releases/tag/$tag"

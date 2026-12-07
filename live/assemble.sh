@@ -2,10 +2,13 @@
 # Packs a live root filesystem into a bootable ISO. Runs inside a throwaway
 # Fedora container (build/live.sh sets that up) with:
 #   /src    the live image's root, read-only
-#   /work   scratch space; opaline/ (the system to install, an OCI directory) is already here
+#   /work   scratch space
 #   /out    where the ISO goes
 #
 #   assemble.sh ARCH OUTPUT_NAME
+#
+# The system to install isn't on here: the installer downloads it, which keeps
+# the ISO under GitHub's 2 GB limit for release files.
 #
 # UEFI only. Secure Boot works because it boots through Fedora's signed shim
 # and GRUB, taken from the image itself.
@@ -42,14 +45,13 @@ setfiles -F -r "$rootfs" "$rootfs/etc/selinux/targeted/contexts/files/file_conte
 
 kver="$(ls "$rootfs/usr/lib/modules" | head -1)"
 cp "$rootfs/usr/lib/modules/$kver/vmlinuz" "$iso/images/pxeboot/vmlinuz"
-cp "$rootfs/usr/lib/modules/$kver/initramfs.img" "$iso/images/pxeboot/initrd.img"
+# moved, not copied: the running live system never reads its own initramfs,
+# and it's a couple hundred MB that compresses to nothing
+mv "$rootfs/usr/lib/modules/$kver/initramfs.img" "$iso/images/pxeboot/initrd.img"
 
 echo "== squashing it ($(du -sh "$rootfs" | cut -f1) before)"
 mksquashfs "$rootfs" "$iso/LiveOS/squashfs.img" -comp zstd -Xcompression-level 15 -b 1M -noappend -quiet
 rm -rf "$rootfs"
-
-mkdir -p "$iso/images"
-mv /work/opaline "$iso/images/opaline"
 
 echo "== boot files"
 # newer bootupd keeps each package's EFI files in /usr/lib/efi/<pkg>/<ver>/,

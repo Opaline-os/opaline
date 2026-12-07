@@ -28,39 +28,70 @@ encrypt=false
 opaline-disks | jq -e --arg d "$device" 'any(.[]; .path == $d)' >/dev/null ||
     die "$device can't be installed to (it's the install stick, too small, or read-only)"
 
-# an OCI directory, read in place (an archive would be unpacked into RAM first)
-source_image=/run/initramfs/live/images/opaline
-[[ -r "$source_image/index.json" ]] || die "can't find the system image on the install stick ($source_image)"
+# Opaline itself gets downloaded, so the stick only carries the live system.
+# The same name is where the installed system looks for updates.
+image_file=/usr/lib/opaline/update-image
+[[ -r "$image_file" ]] || die "this USB stick doesn't say where to download Opaline from ($image_file is missing)"
+image="$(< "$image_file")"
+[[ "$image" =~ ^[a-z0-9][a-z0-9./_:-]*$ ]] || die "'$image' in $image_file isn't an image name"
 
-args=(--wipe --skip-fetch-check --source-imgref "oci:$source_image:latest")
-# where updates come from, if this build was told
-if [[ -r /usr/lib/opaline/update-image ]]; then
-    args+=(--target-imgref "$(cat /usr/lib/opaline/update-image)")
-fi
+args=(--wipe --source-imgref "docker://$image")
 if $encrypt; then
     [[ -e /sys/class/tpm/tpm0 ]] || die "this computer has no TPM, so the disk can't unlock itself"
     args+=(--block-setup tpm2-luks)
 fi
+
+# before touching the disk: a laptop that isn't online should hear about it
+# while its disk is still intact
+step "Checking the internet connection"
+if ! manifest="$(skopeo inspect --retry-times 2 "docker://$image" 2>&1)"; then
+    sed 's/^/log: /' <<<"$manifest"
+    if ! getent ahosts "${image%%/*}" >/dev/null; then
+        die "this computer isn't online, and Opaline downloads while it installs. Connect to Wi-Fi or plug in a cable, then try again"
+    fi
+    die "couldn't reach Opaline's download (${image%%/*}). Details has what went wrong; trying again in a minute often helps"
+fi
+download_bytes="$(jq '[.LayersData[].Size] | add // 0' <<<"$manifest")"
 
 step "Getting the disk ready"
 swapoff -a 2>/dev/null || true
 # anything from the disk that's mounted in the live session has to let go first
 lsblk -nrpo NAME,MOUNTPOINT "$device" | awk '$2 != "" {print $1}' | xargs -r umount -l 2>/dev/null || true
 
-step "Copying Opaline"
+# bootc doesn't say how far along the download is when nobody's watching a
+# terminal, so count what came in over the network against the image's size
+received() {
+    local dev total=0
+    for dev in /sys/class/net/*; do
+        [[ "${dev##*/}" == lo ]] || total=$((total + $(< "$dev/statistics/rx_bytes")))
+    done
+    echo "$total"
+}
+report_download() {
+    local start="$1" now
+    while sleep 1; do
+        now="$(received)"
+        echo "download: $((now - start)) $download_bytes"
+    done
+}
+report_download "$(received)" &
+reporter=$!
+trap 'kill "$reporter" 2>/dev/null || true' EXIT
+
+step "Downloading Opaline"
 # bootc does the real work; its own output goes to the log for when things go wrong
 bootc install to-disk "${args[@]}" "$device" 2>&1 | while IFS= read -r line; do
     echo "log: $line"
     case "$line" in
-        *"Initializing ostree"*|*"Deploying"*) echo "step: Copying Opaline" ;;
         *"Installing bootloader"*|*bootupd*) echo "step: Setting up startup" ;;
         *"Trimming"*|*"Finalizing"*|*"Installation complete"*) echo "step: Finishing up" ;;
     esac
 done
 status="${PIPESTATUS[0]}"
+kill "$reporter" 2>/dev/null || true
 if [[ "$status" -ne 0 ]]; then
     # bootc's own words are in the log (Details); this is the bit people read
-    die "Opaline couldn't be copied onto the disk. Details has what went wrong, and trying again often helps"
+    die "Opaline couldn't be put on the disk. Details has what went wrong; check the internet connection and try again"
 fi
 
 sync

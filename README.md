@@ -90,20 +90,20 @@ On Linux you can skip the VM and run the `podman build` and
 
 ## Putting it on a laptop
 
+Grab the ISO from the [latest release](../../releases/latest): `x86_64` for
+pretty much any laptop or desktop (Intel or AMD), `aarch64` for ARM machines
+and VMs on an Apple Silicon Mac.
+
 The live USB boots straight into Opaline, so you can poke around before
 committing. A glass card offers to install it; close it to just try things,
 and "Install Opaline" in the app grid brings it back. Installing asks which
 disk (it names what's on it before erasing anything), offers to encrypt it
 with the laptop's TPM chip, and restarts into first-time setup.
 
-Most laptops are Intel or AMD (x86_64), so build it for that:
-
-```bash
-ARCH=x86_64 build/live.sh    # -> out/opaline-live-x86_64.iso
-```
-
-It's a cross-build from an ARM Mac, so it takes a while (the package install
-runs under emulation). Once it's on the laptop, nothing is emulated.
+The installer downloads Opaline as it goes (about 2 GB), so the laptop needs
+Wi-Fi or a cable; it asks you to get online first if you aren't. That keeps
+the stick down to the live session alone, and every install gets the newest
+version instead of whatever was on the stick.
 
 Flash it to a USB stick with [Fedora Media Writer](https://fedoraproject.org/workstation/download)
 or balenaEtcher and boot from it (usually F12, F2 or Esc at power-on). It's
@@ -112,8 +112,18 @@ on. Intel and AMD graphics work out of the box. NVIDIA only gets the
 open-source driver for now, which Hyprland doesn't love, so a laptop with
 Intel or AMD graphics is the way to go.
 
-To try the installer in a VM first: `build/live.sh`, then `LIVE=1
-build/run.sh` boots the stick next to an empty disk, and `INSTALLED=1
+Chromebooks are the exception: out of the box they only boot ChromeOS. Turn
+on developer mode and put UEFI firmware on it with
+[MrChromebox's firmware utility](https://mrchromebox.tech) (check that your
+model is supported there first), and then it boots the stick like any other
+laptop. The keyboard's Search key is Super. Sound on some Chromebook models
+needs extra work under any Linux.
+
+To build the ISO yourself, `ARCH=x86_64 build/live.sh` makes
+`out/opaline-live-x86_64.iso`. It's a cross-build from an ARM Mac, so it takes
+a while (the package install runs under emulation). Once it's on the laptop,
+nothing is emulated. To try the installer in a VM first: `build/live.sh`, then
+`LIVE=1 build/run.sh` boots the stick next to an empty disk, and `INSTALLED=1
 build/run.sh` boots what got installed.
 
 ## Updates
@@ -124,10 +134,25 @@ own. Settings > Updates says when one's waiting. An update swaps the whole
 system at once, so if one goes wrong, the previous version is still in the
 boot menu.
 
-They need somewhere to come from: push the image to a registry and put its
-name (like `ghcr.io/you/opaline:latest`) in `/usr/lib/opaline/update-image`
-before building the live USB. Without that, installs work fine but stay on
-the version they were installed with.
+They come from the same place the installer downloads from:
+`ghcr.io/<you>/opaline:latest`, worked out from the GitHub repo this is
+pushed to (or `OPALINE_IMAGE`, if you set it when building).
+
+## Releasing
+
+New versions go out on Mondays and are named for the day: 2026.12.07.
+
+```bash
+gh auth login --scopes write:packages            # once
+OPALINE_VERSION=2026.12.07 build/release.sh
+```
+
+That builds Opaline for x86_64 and ARM, pushes the system to ghcr.io (which
+is what installed computers update from), and makes a GitHub release with
+both ISOs and their checksums. It refuses to run with uncommitted changes, so
+a release is always exactly what's in git. The very first time, GitHub makes
+the image private; the script stops and gives you the link to flip it to
+public. Expect it to take an hour or two, mostly the x86_64 build.
 
 ## Testing it
 
