@@ -64,6 +64,9 @@ Singleton {
     property alias weatherCity: json.weatherCity
     property alias weatherUnits: json.weatherUnits
 
+    // Settings > Advanced; /usr/libexec/opaline/error-watch reads it straight from the file
+    property alias errorHelp: json.errorHelp
+
     FileView {
         id: file
         path: root.greeter ? "" : root.dir + "/settings.json"
@@ -115,6 +118,7 @@ Singleton {
             property bool dockWeather: false
             property string weatherCity: ""
             property string weatherUnits: "auto"
+            property bool errorHelp: true
             property var pinned: ["org.gnome.Nautilus", "org.gnome.Music", "org.gnome.Calculator", "org.gnome.Loupe", "org.mozilla.firefox", "org.gnome.Geary", "org.gnome.Software", "org.gnome.Ptyxis", "opaline-settings"]
         }
     }

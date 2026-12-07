@@ -1,5 +1,5 @@
 # Started by Hyprland once the session's environment is in systemd, so the
-# portals, idle handler, clipboard history and Night Light (all PartOf
+# portals, idle handler, clipboard history, Night Light and problem notices (all PartOf
 # graphical-session.target) come up with it and go down when you log out.
 # It's started by hand, so nothing "needs" it: StopWhenUnneeded would stop it
 # the moment it came up. BindsTo takes it down at logout instead.
@@ -8,5 +8,5 @@
 Description=Opaline desktop session
 Documentation=file:///usr/share/opaline/README.md
 BindsTo=graphical-session.target
-Wants=graphical-session-pre.target xdg-desktop-portal.service xdg-desktop-portal-hyprland.service xdg-desktop-portal-gtk.service hypridle.service opaline-clipboard.service opaline-nightlight.service
+Wants=graphical-session-pre.target xdg-desktop-portal.service xdg-desktop-portal-hyprland.service xdg-desktop-portal-gtk.service hypridle.service opaline-clipboard.service opaline-nightlight.service opaline-error-watch.service
 After=graphical-session-pre.target

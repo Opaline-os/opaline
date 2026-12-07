@@ -69,9 +69,10 @@ RUN dnf -y install --setopt=install_weak_deps=False \
 # Everyday conveniences, in their own layer so the big one above stays cached:
 # clipboard history, typing emoji, Night Light, printers that just show up,
 # USB sticks and phones formatted somewhere else, and the dialog Hyprland
-# shows when an app stops responding (it nags on startup without it).
+# shows when an app stops responding (it nags on startup without it), and
+# the Claude library the Explain button on problem notices talks through.
 RUN dnf -y install --setopt=install_weak_deps=False \
-        cliphist wtype hyprsunset unicode-emoji hyprland-guiutils fastfetch \
+        cliphist wtype hyprsunset unicode-emoji hyprland-guiutils fastfetch python3-anthropic \
         cups cups-filters ipp-usb avahi nss-mdns \
         gvfs-mtp exfatprogs ntfs-3g \
  && dnf clean all

@@ -4,6 +4,10 @@ import Quickshell
 
 // Line glyphs on a 24×24 grid: `stroke` is drawn as a line, `fill` is filled.
 Singleton {
+    readonly property var alert: ({
+            stroke: "M10.3 4.6a2 2 0 0 1 3.4 0l7.6 13.2a2 2 0 0 1 -1.7 3H4.4a2 2 0 0 1 -1.7 -3zM12 9.5v4.5",
+            fill: "M10.9 17.1a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0 -2.2 0"
+        })
     readonly property var wifi: ({
             stroke: "M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.7 16a5 5 0 0 1 6.6 0",
             fill: "M10.7 19.3a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0"

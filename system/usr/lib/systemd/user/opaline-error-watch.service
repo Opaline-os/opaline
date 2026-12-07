@@ -1,0 +1,11 @@
+# Says so when an app crashes, a service fails, the disk fills up or memory
+# runs out, with an Explain button. See /usr/libexec/opaline/error-watch.
+[Unit]
+Description=Problem notices
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/opaline/error-watch
+Restart=on-failure
+RestartSec=5

@@ -42,7 +42,7 @@ Scope {
                 { key: "datetime", label: "Date and time", icon: Icons.clock, file: "SettingsDateTime.qml", words: "time zone clock 24 hour calendar" },
                 { key: "updates", label: "Updates", icon: Icons.download, file: "SettingsUpdates.qml", words: "upgrade monday version software" },
                 { key: "shortcuts", label: "Keyboard shortcuts", icon: Icons.keyboard, file: "SettingsShortcuts.qml", words: "keys hotkeys super" },
-                { key: "advanced", label: "Advanced", icon: Icons.sliders, file: "SettingsAdvanced.qml", words: "boot messages startup log reset" },
+                { key: "advanced", label: "Advanced", icon: Icons.sliders, file: "SettingsAdvanced.qml", words: "boot messages startup log reset error crash problem explain claude ai key" },
                 { key: "about", label: "About this computer", icon: Icons.info, file: "SettingsAbout.qml", words: "version hardware memory storage name opaline" }
             ]
         }

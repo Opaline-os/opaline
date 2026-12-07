@@ -1,0 +1,238 @@
+#!/usr/bin/python3 -I
+"""Explains a problem error-watch caught, in plain words, for the Explain card.
+
+  explain ID           the explanation for ~/.local/state/opaline/errors/ID.json, as JSON
+  explain --set-key    read a Claude API key from stdin and keep it (readable only by you)
+  explain --forget-key throw the key away
+  explain --has-key    exit 0 if there's a key, 1 if not
+
+Some problems (a full disk, running out of memory) say everything there is to
+say, so Opaline's own notes answer those, offline. Crashes and failed services
+get a closer look from Claude when there's a key, using only that problem's
+log lines, already stripped of your name and home folder by error-watch.
+Without a key (or if Claude can't be reached) the notes still give a general
+answer. Claude's answer is kept with the problem, so opening it again is free.
+
+The JSON is {"ok": true, "source": "claude" | "notes", "headline", "what",
+"steps": [...], "command", "details", "hint"} or {"ok": false, "problem"}.
+"""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+MODEL = "claude-opus-5-5"
+HOME = str(Path.home())
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state") / "opaline" / "errors"
+KEY_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") / "opaline" / "claude-key"
+KEY_SHAPE = re.compile(r"^sk-ant-[A-Za-z0-9_-]{20,}$")
+ADD_A_KEY = "Add a Claude API key in Settings > Advanced and Explain will read the actual error next time."
+
+SYSTEM = """\
+You explain computer problems to people who aren't technical. The computer runs \
+Opaline, a Fedora-based Linux desktop: Hyprland draws the windows, a Quickshell \
+shell draws the top bar, dock and Settings, apps come from Flatpak and Fedora \
+packages, and updates are whole-system images that can be rolled back from the \
+boot menu.
+
+You get one problem the system caught, with its log lines. Explain what happened \
+and what the person can do about it:
+- Plain words. No jargon, no quoting the logs, no blaming the person.
+- If the logs don't show the cause, say it's not clear from what's here. Don't guess.
+- Steps are things someone can do from the desktop: reopen the app, restart, free \
+up space, check for updates in Software, a page in Settings. At most four.
+- If the real fix needs a terminal, say it needs someone comfortable with one, and \
+put the exact command in `command`. Otherwise leave `command` empty.
+- `headline` is a few words, like a title. `what` is two or three short sentences."""
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "headline": {"type": "string"},
+        "what": {"type": "string"},
+        "steps": {"type": "array", "items": {"type": "string"}},
+        "command": {"type": "string"},
+    },
+    "required": ["headline", "what", "steps", "command"],
+    "additionalProperties": False,
+}
+
+
+def notes(problem):
+    """Opaline's own explanations: (answer, whether it says all there is to say)."""
+    kind, subject = problem["kind"], problem.get("subject") or "It"
+    if kind == "disk-full":
+        return {
+            "headline": "There's no room left on the disk",
+            "what": "The drive filled up, so whatever was being saved got cut short. "
+                    "Apps can act strangely until there's some space again.",
+            "steps": ["Empty the Trash in Files.",
+                      "Delete big things you don't need from Downloads and Videos.",
+                      "Restart once a few gigabytes are free."],
+        }, True
+    if kind == "memory":
+        return {
+            "headline": "The computer ran out of memory",
+            "what": f"Everything open at once needed more memory than this computer has, "
+                    f"so the system closed {subject} to keep everything else running.",
+            "steps": ["Close apps and browser tabs you aren't using.",
+                      f"Open {subject} again. Anything unsaved in it is gone, sorry."],
+        }, True
+    if kind == "crash":
+        return {
+            "headline": f"{subject} hit a problem and closed",
+            "what": f"{subject} ran into something it couldn't recover from. That's almost "
+                    "always a bug in the app, not something you did.",
+            "steps": [f"Open {subject} again. Most crashes don't happen twice.",
+                      "If it keeps happening, look for an update in Software."],
+        }, False
+    return {
+        "headline": f"{subject} stopped working",
+        "what": f"{subject} runs in the background and stopped after an error. "
+                "The rest of the computer is fine.",
+        "steps": ["Restarting the computer usually brings it back.",
+                  "If it keeps failing, copy the details for whoever's helping you fix it."],
+    }, False
+
+
+def opaline_version():
+    try:
+        fields = dict(line.split("=", 1) for line in open("/etc/os-release").read().splitlines() if "=" in line)
+    except OSError:
+        return "unknown"
+    return " ".join(v.strip('"') for v in (fields.get("PRETTY_NAME", ""), fields.get("IMAGE_VERSION", "")) if v)
+
+
+class Unreachable(Exception):
+    """Claude couldn't answer; the message says why, for the card."""
+
+
+def ask_claude(problem, key):
+    try:
+        import anthropic
+    except ImportError:
+        raise Unreachable("The Claude library isn't installed on this computer.")
+
+    prompt = (
+        f"System: {opaline_version()}\n"
+        f"What the person saw: {problem['title']}. {problem['body']}\n\n"
+        f"<logs>\n{problem['details']}\n</logs>"
+    )
+    client = anthropic.Anthropic(api_key=key, timeout=90.0, max_retries=2)
+    try:
+        reply = client.beta.messages.create(
+            model=MODEL,
+            max_tokens=16000,
+            system=SYSTEM,
+            messages=[{"role": "user", "content": prompt}],
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+            # if a safety check declines, the API retries on a model that can answer
+            betas=["server-side-fallback-2026-07-01"],
+            extra_body={"fallbacks": "default"},
+        )
+    except anthropic.AuthenticationError:
+        raise Unreachable("Claude didn't accept the API key. Check it in Settings > Advanced.")
+    except anthropic.PermissionDeniedError:
+        raise Unreachable("That API key isn't allowed to use Claude.")
+    except anthropic.RateLimitError:
+        raise Unreachable("Claude has had too many requests from this key lately. Try again in a minute.")
+    except anthropic.APIStatusError as e:
+        # 500s and 529 (overloaded) are Claude's side; anything else is a real "no"
+        if e.status_code >= 500:
+            raise Unreachable(f"Claude is having a moment (error {e.status_code}). Try again shortly.")
+        raise Unreachable(f"Claude couldn't take this one (error {e.status_code}).")
+    except anthropic.APIConnectionError:
+        raise Unreachable("Couldn't reach Claude. Is this computer online?")
+
+    if reply.stop_reason == "refusal":
+        raise Unreachable("Claude wouldn't look at this one.")
+    if reply.stop_reason == "max_tokens":
+        raise Unreachable("Claude's answer got cut off.")
+    text = next((block.text for block in reply.content if block.type == "text"), "")
+    try:
+        answer = json.loads(text)
+    except ValueError:
+        raise Unreachable("Claude's answer came back garbled.")
+    answer["steps"] = [s for s in answer.get("steps", []) if s.strip()][:4]
+    return answer
+
+
+def read_key():
+    try:
+        key = KEY_FILE.read_text().strip()
+    except OSError:
+        return ""
+    return key if KEY_SHAPE.match(key) else ""
+
+
+def explain(problem_id):
+    if not re.fullmatch(r"[A-Za-z0-9-]+", problem_id):
+        return {"ok": False, "problem": "That isn't a problem this computer caught."}
+    path = STATE / (problem_id + ".json")
+    try:
+        problem = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {"ok": False, "problem": "The details of this one have been cleared out already."}
+
+    answer, complete = notes(problem)
+    source, hint = "notes", ""
+    if "answer" in problem:
+        answer, source = problem["answer"], "claude"
+    elif not complete:
+        key = read_key()
+        if not key:
+            hint = ADD_A_KEY
+        else:
+            try:
+                answer, source = ask_claude(problem, key), "claude"
+                problem["answer"] = answer
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(problem, indent=2))
+                tmp.replace(path)
+            except Unreachable as e:
+                hint = f"{e} This is Opaline's general answer instead."
+
+    return {
+        "ok": True,
+        "source": source,
+        "title": problem["title"],
+        "headline": answer.get("headline") or problem["title"],
+        "what": answer.get("what", ""),
+        "steps": answer.get("steps", []),
+        "command": answer.get("command", ""),
+        "details": problem["details"],
+        "hint": hint,
+        "needsKey": hint == ADD_A_KEY,
+    }
+
+
+def set_key():
+    key = sys.stdin.readline().strip()
+    if not KEY_SHAPE.match(key):
+        sys.exit("explain: that doesn't look like a Claude API key (they start with sk-ant-)")
+    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = KEY_FILE.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(key + "\n")
+    os.chmod(tmp, 0o600)
+    tmp.replace(KEY_FILE)
+
+
+def main(args):
+    if args == ["--set-key"]:
+        set_key()
+    elif args == ["--forget-key"]:
+        KEY_FILE.unlink(missing_ok=True)
+    elif args == ["--has-key"]:
+        sys.exit(0 if read_key() else 1)
+    elif len(args) == 1 and not args[0].startswith("-"):
+        print(json.dumps(explain(args[0])))
+    else:
+        sys.exit(__doc__.split("\n\n")[1])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

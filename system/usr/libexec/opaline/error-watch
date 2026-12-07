@@ -1,0 +1,304 @@
+#!/usr/bin/python3 -I
+"""Watches the system log for things that actually broke, and says so.
+
+Most of what lands in the log at "error" level is noise nobody needs to see,
+so this only speaks up for four things: one of your apps crashed, a service
+failed, the disk filled up, or memory ran out and something got closed. Each
+becomes a notice with an Explain button. The details are kept (with your name,
+home folder and computer name taken out) in ~/.local/state/opaline/errors/ for
+/usr/libexec/opaline/explain, and nothing leaves the computer unless you press
+Explain.
+
+Run by opaline-error-watch.service in the desktop session. "Tell me when
+something breaks" in Settings > Advanced turns the notices off.
+"""
+
+import getpass
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+
+COREDUMP = "fc2e22bc6ee647b6b90729ab34a250b1"
+UNIT_FAILED = "d9b373ed55a64feb8242e02dbe79a49c"
+SHELL_DIR = "/usr/share/opaline/shell"
+
+HOME = str(Path.home())
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state") / "opaline" / "errors"
+SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") / "opaline" / "settings.json"
+
+QUIET_FOR = 600  # the same problem again within ten minutes: say nothing
+BURST = 3  # and never more than this many notices...
+BURST_WINDOW = 300  # ...in five minutes, however bad things get
+KEEP = 40  # problems kept on disk for Explain
+DETAIL_LINES = 40
+
+# failing on purpose, or failing in ways that need nobody's attention
+IGNORED_UNITS = {"opaline-error-watch.service"}
+
+KERNEL_OOM = re.compile(r"Out of memory: Killed process \d+ \((.+?)\)")
+FLATPAK_SCOPE = re.compile(r"app-flatpak-(.+?)-\d+\.scope")
+
+
+def text_of(value):
+    """journalctl -o json gives non-UTF-8 fields as lists of bytes."""
+    if isinstance(value, list):
+        try:
+            return bytes(value).decode("utf-8", "replace")
+        except (TypeError, ValueError):
+            return " ".join(map(str, value))
+    return value or ""
+
+
+class Redactor:
+    """Takes your name, home folder and computer name out of log lines.
+
+    Done before anything is saved, so neither "Copy details" nor Explain ever
+    hands them on.
+    """
+
+    def __init__(self):
+        swaps = [(HOME, "~")]
+        user = getpass.getuser()
+        host = socket.gethostname().split(".")[0]
+        if host and host not in ("localhost", "fedora"):
+            swaps.append((host, "this-computer"))
+        if len(user) > 2:
+            swaps.append((user, "you"))
+        self.swaps = swaps
+        self.ipv4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+
+    def __call__(self, text):
+        for old, new in self.swaps:
+            text = re.sub(r"(?<![\w-])" + re.escape(old) + r"(?![\w-])", new, text)
+        return self.ipv4.sub(lambda m: m.group(0) if m.group(0).startswith("127.") else "x.x.x.x", text)
+
+
+redact = Redactor()
+
+
+class AppNames:
+    """Turns "gnome-calculator" into "Calculator" using the installed .desktop files."""
+
+    def __init__(self):
+        self.by_exec = None
+
+    def _load(self):
+        dirs = [
+            Path("/usr/share/applications"),
+            Path("/var/lib/flatpak/exports/share/applications"),
+            Path(HOME) / ".local/share/flatpak/exports/share/applications",
+            Path(HOME) / ".local/share/applications",
+        ]
+        found = {}
+        for folder in dirs:
+            for desktop in sorted(folder.glob("*.desktop")) if folder.is_dir() else []:
+                name = command = None
+                try:
+                    with open(desktop, encoding="utf-8", errors="replace") as f:
+                        in_entry = False
+                        for line in f:
+                            line = line.strip()
+                            if line.startswith("["):
+                                in_entry = line == "[Desktop Entry]"
+                            elif in_entry and line.startswith("Name=") and name is None:
+                                name = line[5:]
+                            elif in_entry and line.startswith("Exec=") and command is None:
+                                command = line[5:].split()
+                except OSError:
+                    continue
+                if not name:
+                    continue
+                found.setdefault(desktop.stem, name)
+                if command:
+                    words = [w for w in command if "=" not in w and w not in ("env", "flatpak", "run")]
+                    if words:
+                        found.setdefault(os.path.basename(words[0]), name)
+        self.by_exec = found
+
+    def name(self, exe, comm, cgroup=""):
+        if self.by_exec is None:
+            self._load()
+        flatpak = FLATPAK_SCOPE.search(cgroup)
+        for key in (flatpak.group(1) if flatpak else None, os.path.basename(exe or ""), comm):
+            if key and key in self.by_exec:
+                return self.by_exec[key]
+        # comm is cut off at 15 characters, so the program's own file name reads better
+        return (os.path.basename(exe or "") or comm or "An app").strip()
+
+
+app_names = AppNames()
+
+
+def describe_unit(unit, user):
+    """The unit's own description ("Clipboard history"), or its name without the suffix."""
+    cmd = ["systemctl", "--user" if user else "--system", "show", "--property=Description", "--value", unit]
+    try:
+        desc = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        desc = ""
+    return desc or re.sub(r"\.(service|socket|timer|mount|scope)$", "", unit)
+
+
+def unit_log(unit, user):
+    cmd = ["journalctl", "--no-pager", "--output=short", f"--lines={DETAIL_LINES}"]
+    cmd += ["--user-unit" if user else "--unit", unit]
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def trim(text, lines=DETAIL_LINES):
+    kept = text.strip().splitlines()
+    if len(kept) > lines:
+        kept = kept[:lines] + [f"… {len(kept) - lines} more lines"]
+    return "\n".join(kept)
+
+
+def classify(entry):
+    """One journal entry in, a problem worth mentioning (or None) out."""
+    message = text_of(entry.get("MESSAGE"))
+    message_id = entry.get("MESSAGE_ID")
+
+    if message_id == COREDUMP:
+        if entry.get("COREDUMP_UID") != str(os.getuid()):
+            return None
+        exe = text_of(entry.get("COREDUMP_EXE"))
+        comm = text_of(entry.get("COREDUMP_COMM"))
+        app = app_names.name(exe, comm, text_of(entry.get("COREDUMP_CGROUP")))
+        signal = text_of(entry.get("COREDUMP_SIGNAL_NAME"))
+        return {
+            "kind": "crash",
+            "key": "crash:" + (exe or comm),
+            "subject": app,
+            "title": f"{app} crashed",
+            "body": "It closed by itself. Anything you hadn't saved in it may be gone.",
+            "details": trim(f"{app} ({exe or comm}) stopped with {signal or 'a crash'}.\n\n{message}"),
+        }
+
+    if message_id == UNIT_FAILED:
+        user = "USER_UNIT" in entry
+        unit = text_of(entry.get("USER_UNIT") or entry.get("UNIT"))
+        if not unit or unit in IGNORED_UNITS:
+            return None
+        if text_of(entry.get("UNIT_RESULT")) == "oom-kill":
+            # apps run in scopes named after a launch, not the app; flatpak ones say which app
+            who = app_names.name("", "", unit) if unit.endswith(".scope") else describe_unit(unit, user)
+            return memory_problem(who, message)
+        desc = describe_unit(unit, user)
+        return {
+            "kind": "service",
+            "key": "service:" + unit,
+            "subject": desc,
+            "title": f"{desc} stopped working",
+            "body": "It's one of the things that run in the background, and it gave up after an error.",
+            "details": trim(f"{unit} ({'your session' if user else 'system'}) failed: "
+                            f"{text_of(entry.get('UNIT_RESULT')) or 'unknown result'}.\n\n{unit_log(unit, user)}"),
+        }
+
+    oom = KERNEL_OOM.search(message)
+    if oom:
+        return memory_problem(app_names.name("", oom.group(1)), message)
+
+    if "No space left on device" in message:
+        who = text_of(entry.get("SYSLOG_IDENTIFIER")) or text_of(entry.get("_COMM")) or "something"
+        return {
+            "kind": "disk-full",
+            "key": "disk-full",
+            "subject": who,
+            "title": "Your disk is full",
+            "body": "Something couldn't save because there's no room left.",
+            "details": trim(f"{who}: {message}"),
+        }
+    return None
+
+
+def memory_problem(subject, message):
+    return {
+        "kind": "memory",
+        "key": "memory",
+        "subject": subject,
+        "title": "Ran out of memory",
+        "body": f"{subject} was closed to free some up.",
+        "details": trim(message),
+    }
+
+
+def wanted():
+    """Settings > Advanced > "Tell me when something breaks" (on unless turned off)."""
+    try:
+        return json.loads(SETTINGS.read_text()).get("errorHelp", True) is not False
+    except (OSError, ValueError):
+        return True
+
+
+def save(problem):
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    problem["id"] = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    problem["time"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    problem["details"] = redact(problem["details"])
+    path = STATE / (problem["id"] + ".json")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(problem, indent=2))
+    tmp.replace(path)
+    for old in sorted(STATE.glob("*.json"))[:-KEEP]:
+        old.unlink(missing_ok=True)
+
+
+def announce(problem):
+    """Shows the notice and waits; if Explain is pressed, opens the explainer card."""
+    cmd = ["notify-send", "--app-name=Opaline", "--icon=opaline:alert", "--expire-time=15000",
+           "--action=explain=Explain", "--wait", problem["title"], problem["body"]]
+    try:
+        choice = subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+        if choice == "explain":
+            subprocess.run(["qs", "-p", SHELL_DIR, "ipc", "call", "problem", "explain", problem["id"]],
+                           capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"error-watch: couldn't show the notice: {e}", file=sys.stderr)
+
+
+class Gate:
+    """Says nothing about the same problem twice in a row, and never floods."""
+
+    def __init__(self):
+        self.last_seen = {}
+        self.recent = []
+
+    def allow(self, key, now):
+        if now - self.last_seen.get(key, -QUIET_FOR) < QUIET_FOR:
+            return False
+        self.recent = [t for t in self.recent if now - t < BURST_WINDOW]
+        if len(self.recent) >= BURST:
+            return False
+        self.last_seen[key] = now
+        self.recent.append(now)
+        return True
+
+
+def main():
+    gate = Gate()
+    journal = subprocess.Popen(
+        ["journalctl", "--follow", "--lines=0", "--output=json", "--priority=warning"],
+        stdout=subprocess.PIPE, text=True, bufsize=1)
+    for line in journal.stdout:
+        try:
+            problem = classify(json.loads(line))
+        except ValueError:
+            continue
+        if problem is None or not wanted() or not gate.allow(problem["key"], time.monotonic()):
+            continue
+        save(problem)
+        threading.Thread(target=announce, args=(problem,), daemon=True).start()
+    sys.exit(f"error-watch: journalctl stopped (exit {journal.wait()})")
+
+
+if __name__ == "__main__":
+    main()
