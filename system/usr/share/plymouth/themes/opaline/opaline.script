@@ -1,5 +1,7 @@
-# Opaline boot screen: the pebble hops across the screen, squashing a little
-# each time it lands, and wraps around until the login screen takes over.
+# Opaline boot screen: the logo's two panes spin apart and drift back in while
+# the computer starts. When the login screen is about to take over, greetd
+# sends "opaline-ready" (/usr/libexec/opaline/splash-ready) and they stop
+# spinning and snap together, flush, with no gap between them.
 # Pictures come from art/bootsplash.py.
 
 Window.SetBackgroundTopColor(0.957, 0.969, 0.980);
@@ -7,65 +9,121 @@ Window.SetBackgroundBottomColor(0.902, 0.929, 0.957);
 
 global.width = Window.GetWidth();
 global.height = Window.GetHeight();
-global.size = Math.Int(Math.Max(64, global.height * 0.1));
-global.floor = Math.Int(global.height * 0.56);
+global.pi = 3.14159265;
 
-global.logo = Image("logo.png").Scale(global.size, global.size);
-global.shadow_image = Image("shadow.png");
-global.shadow_w = global.size * 1.25;
-global.shadow_h = global.shadow_w * global.shadow_image.GetHeight() / global.shadow_image.GetWidth();
+# The logo is laid out in its own units (shell/assets/mark.svg, a 192-unit
+# frame centered on 128,128). unit turns those into pixels.
+global.size = Math.Int(Math.Max(96, global.height * 0.22));
+global.unit = global.size / 192;
+global.cx = global.width / 2;
+global.cy = global.height * 0.44;
 
-global.pebble = Sprite(global.logo);
-global.pebble.SetZ(10);
-global.shade = Sprite();
-global.shade.SetZ(5);
+# each pane image is 184 units square, centered on the pane itself
+global.pane_px = 184 * global.unit;
+global.a_image = Image("pane-a.png").Scale(global.pane_px, global.pane_px);
+global.b_image = Image("pane-b.png").Scale(global.pane_px, global.pane_px);
+global.a = Sprite(global.a_image);
+global.a.SetZ(11);
+global.b = Sprite(global.b_image);
+global.b.SetZ(10);
 
-# the name, centered under the floor the pebble hops along, so it reads as
-# Opaline starting up rather than a stray raindrop
+# where each pane's center sits in the logo, relative to the logo's center
+global.a_x = (113 - 128) * global.unit;
+global.a_y = (103.5 - 128) * global.unit;
+global.b_x = (144.5 - 128) * global.unit;
+global.b_y = (167 - 128) * global.unit;
+# snapped flush: the logo's gap is 20 units across and 19 down, each pane
+# closes half of it
+global.snap_x = 10 * global.unit;
+global.snap_y = 9.5 * global.unit;
+# how far apart they drift: far enough to spin without hitting each other, and
+# mostly sideways, so the bottom pane stays clear of the name
+global.drift = global.size * 0.75;
+global.drift_x = Math.Cos(0.22);
+global.drift_y = Math.Sin(0.22);
+
+# the name, centered under the logo
 global.word_image = Image("wordmark.png");
-global.word_h = global.size * 0.42;
+global.word_h = global.size * 0.2;
 global.word_w = global.word_image.GetWidth() * global.word_h / global.word_image.GetHeight();
 global.word = Sprite(global.word_image.Scale(global.word_w, global.word_h));
-global.word.SetPosition(global.width / 2 - global.word_w / 2, global.floor + global.size * 0.45, 1);
+global.word.SetPosition(global.cx - global.word_w / 2, global.cy + global.size * 0.86, 1);
 
-# one hop every 46 frames (Plymouth refreshes at 50 Hz), seven hops per crossing
-global.hop_frames = 46;
-global.hop_height = global.size * 1.5;
-global.speed = (global.width + 2 * global.size) / (global.hop_frames * 7);
-global.x = -global.size;
+# one drift out and back every 130 frames (Plymouth draws at 50 Hz)
+global.cycle = 130;
 global.frame = 0;
+global.ready_at = -1;
+# the finish: unwind and close up, then snap
+global.settle = 22;
+global.snap = 9;
 
-fun hop() {
-    global.frame = global.frame + 1;
-    global.x = global.x + global.speed;
-    if (global.x > global.width + global.size)
-        global.x = -global.size;
-
-    p = (global.frame % global.hop_frames) / global.hop_frames;
-    lift = 4 * global.hop_height * p * (1 - p);
-
-    # squash near the ground, stretch a touch on the way up
-    near = Math.Min(p, 1 - p) / 0.1;
-    squash = 0;
-    if (near < 1)
-        squash = (1 - near) * 0.17;
-    w = global.size * (1 + squash);
-    h = global.size * (1 - squash);
-    if (squash > 0)
-        global.pebble.SetImage(global.logo.Scale(w, h));
-    else
-        global.pebble.SetImage(global.logo);
-    global.pebble.SetX(global.x - w / 2);
-    global.pebble.SetY(global.floor - lift - h);
-
-    # the shadow shrinks and fades as the pebble rises
-    k = 1 - 0.55 * lift / global.hop_height;
-    global.shade.SetImage(global.shadow_image.Scale(global.shadow_w * k, global.shadow_h * k));
-    global.shade.SetX(global.x - global.shadow_w * k / 2);
-    global.shade.SetY(global.floor - global.shadow_h * k / 2);
-    global.shade.SetOpacity(0.25 + 0.55 * k);
+fun ease_in_out(t) {
+    return t - Math.Sin(2 * global.pi * t) / (2 * global.pi);
 }
-Plymouth.SetRefreshFunction(hop);
+
+fun ease_out(t) {
+    return 1 - (1 - t) * (1 - t) * (1 - t);
+}
+
+# out: 0 is the logo as drawn, 1 is fully drifted apart; close: 0..1 into flush
+fun place(out, close, turn, pulse) {
+    dx = global.drift * out * global.drift_x;
+    dy = global.drift * out * global.drift_y;
+    sx = global.snap_x * close;
+    sy = global.snap_y * close;
+    if (turn == 0) {
+        global.a.SetImage(global.a_image);
+        global.b.SetImage(global.b_image);
+    } else {
+        global.a.SetImage(global.a_image.Rotate(turn));
+        global.b.SetImage(global.b_image.Rotate(-turn));
+    }
+    half = global.pane_px / 2;
+    global.a.SetPosition(global.cx + global.a_x - dx + sx - half, global.cy + global.a_y - dy + sy - half, 11);
+    global.b.SetPosition(global.cx + global.b_x + dx - sx - half, global.cy + global.b_y + dy - sy - half, 10);
+    global.a.SetOpacity(pulse);
+    global.b.SetOpacity(pulse);
+}
+
+fun animate() {
+    global.frame = global.frame + 1;
+    if (global.ready_at < 0) {
+        p = (global.frame % global.cycle) / global.cycle;
+        out = (1 - Math.Cos(2 * global.pi * p)) / 2;
+        place(out, 0, 2 * global.pi * ease_in_out(p), 1);
+        return;
+    }
+
+    # finishing: carry on to the end of the current turn while drifting home,
+    # then close the gap, speeding up into it like a magnet
+    k = global.frame - global.ready_at;
+    if (k <= global.settle) {
+        e = ease_out(k / global.settle);
+        turn = global.ready_turn + (2 * global.pi - global.ready_turn) * e;
+        place(global.ready_out * (1 - e), 0, turn, 1);
+    } else if (k <= global.settle + global.snap) {
+        c = (k - global.settle) / global.snap;
+        place(0, c * c, 0, 1);
+    } else {
+        # a short dip and back on contact, the "click"
+        j = k - global.settle - global.snap;
+        dip = 1;
+        if (j < 8)
+            dip = 0.82 + 0.18 * Math.Abs(j - 4) / 4;
+        place(0, 1, 0, dip);
+    }
+}
+Plymouth.SetRefreshFunction(animate);
+
+fun on_status(status) {
+    if (status == "opaline-ready" && global.ready_at < 0) {
+        p = (global.frame % global.cycle) / global.cycle;
+        global.ready_out = (1 - Math.Cos(2 * global.pi * p)) / 2;
+        global.ready_turn = 2 * global.pi * ease_in_out(p);
+        global.ready_at = global.frame;
+    }
+}
+Plymouth.SetUpdateStatusFunction(on_status);
 
 # --- unlocking an encrypted disk ---------------------------------------------
 

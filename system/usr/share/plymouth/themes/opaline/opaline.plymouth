@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=Opaline
-Description=The Opaline pebble, hopping across the screen until your desktop is ready
+Description=The Opaline logo, its two panes spinning apart and snapping together when your desktop is ready
 ModuleName=script
 
 [script]

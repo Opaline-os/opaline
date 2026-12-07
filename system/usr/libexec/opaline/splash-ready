@@ -1,0 +1,12 @@
+#!/usr/bin/bash
+# Tells the boot screen the computer is ready, so the logo's panes snap
+# together, then gives that a moment to play before the login screen takes
+# over. greetd.service runs this just before it starts.
+#
+# Does nothing when the boot screen isn't up (it was turned off in Settings, or
+# the login screen is restarting long after boot), so that never waits.
+
+plymouth --ping 2>/dev/null || exit 0
+plymouth update --status=opaline-ready
+# the finish in opaline.script is 22 + 9 frames at 50 Hz, plus the click
+sleep 0.75

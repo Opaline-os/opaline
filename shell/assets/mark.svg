@@ -1,24 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="32 32 192 192" fill="none">
+  <!-- Opaline, "Split Pane": two panes hooked into each other. Drawn in Figma.
+       The ids matter: art/bootsplash.py pulls the two panes apart for the boot
+       screen, and art/fastfetch_logo.py reads the outlines. -->
   <defs>
-    <linearGradient id="body" x1="0.18" y1="0.04" x2="0.82" y2="0.96">
-      <stop offset="0" stop-color="#e9fbff"/>
-      <stop offset="0.36" stop-color="#8ed4fb"/>
-      <stop offset="0.72" stop-color="#3d8cf0"/>
-      <stop offset="1" stop-color="#b6a6f6"/>
+    <linearGradient id="pane-a" x1="53" y1="46" x2="149" y2="166" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B7DCEB"/>
+      <stop offset="0.52" stop-color="#83B5D0"/>
+      <stop offset="1" stop-color="#6086AA"/>
     </linearGradient>
-    <radialGradient id="rose" cx="0.74" cy="0.72" r="0.4">
-      <stop offset="0" stop-color="#ffb8dc" stop-opacity="0.8"/>
-      <stop offset="1" stop-color="#ffb8dc" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="mint" cx="0.24" cy="0.66" r="0.32">
-      <stop offset="0" stop-color="#a6f7dc" stop-opacity="0.7"/>
-      <stop offset="1" stop-color="#a6f7dc" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="pane-b" x1="114" y1="125" x2="177" y2="210" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#91C7DB"/>
+      <stop offset="1" stop-color="#59769D"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="47" y1="47" x2="160" y2="174" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D4F9FC"/>
+      <stop offset="1" stop-color="#A7E3EE" stop-opacity="0.55"/>
+    </linearGradient>
   </defs>
-  <path d="M33 5c15.5 1 26 11.5 25.5 27S46 59.5 30.5 59 5 47.5 5.5 31.5 17.5 4 33 5z" fill="url(#body)"/>
-  <path d="M33 5c15.5 1 26 11.5 25.5 27S46 59.5 30.5 59 5 47.5 5.5 31.5 17.5 4 33 5z" fill="url(#rose)"/>
-  <path d="M33 5c15.5 1 26 11.5 25.5 27S46 59.5 30.5 59 5 47.5 5.5 31.5 17.5 4 33 5z" fill="url(#mint)"/>
-  <path d="M33 5c15.5 1 26 11.5 25.5 27S46 59.5 30.5 59 5 47.5 5.5 31.5 17.5 4 33 5z" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="2"/>
-  <path d="M16 26c3.5-8 10-12.5 19-12.5" fill="none" stroke="#ffffff" stroke-opacity="0.92" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="44.5" cy="44" r="2.6" fill="#ffffff" fill-opacity="0.9"/>
+  <g id="a">
+    <path id="a-body" d="M50 46H151C152.333 46 153.667 46.6667 155 48L178 71C179.333 72.3333 180 74 180 76V101C180 103.667 178.667 105 176 105H116C113.333 105 112 106.333 112 109V157C112 159.667 110.667 161 108 161H50C47.3333 161 46 159.667 46 157V50C46 47.3333 47.3333 46 50 46Z" fill="url(#pane-a)"/>
+    <path d="M48 155V51C48 49 49 48 51 48H151C152.333 48 153.333 48.6667 154 50L177 73M178 102H115C111.667 102 110 104 110 108V156" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="url(#shine)"/>
+  </g>
+  <g id="b">
+    <path id="b-body" d="M83 143H92C94.6667 143 96 144.333 96 147V175C96 177.667 97.3333 179 100 179H128C130.667 179 132 177.667 132 175V128C132 125.333 133.333 124 136 124H206C208.667 124 210 125.333 210 128V182C210 183.333 209.333 184.667 208 186L186 208C184.667 209.333 183 210 181 210H83C80.3333 210 79 208.667 79 206V147C79 144.333 80.3333 143 83 143Z" fill="url(#pane-b)"/>
+    <path d="M98 181H129C132.333 181 134 179.333 134 176V129C134 127 135 126 137 126H205M81 204V164" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="url(#shine)"/>
+  </g>
+  <g id="joint">
+    <path d="M83 143H92C94.6667 143 96 144.333 96 147V161H79V147C79 144.333 80.3333 143 83 143Z" fill="#606E99" fill-opacity="0.82"/>
+    <path d="M81 158V148C81 146 82 145 84 145H91" stroke-width="2" stroke-linecap="round" stroke="#B5E5ED"/>
+  </g>
 </svg>

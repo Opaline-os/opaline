@@ -3,7 +3,7 @@
 # The packaged unit waits for Plymouth to quit completely before starting, and
 # in that gap the text console is on screen. This copy does what GDM does:
 # Plymouth stops drawing (but leaves its last frame up) right before the login
-# screen starts, then quits without clearing the screen, so the pebble is
+# screen starts, then quits without clearing the screen, so the logo is
 # showing until the login screen draws over it. A copy rather than a drop-in
 # because drop-ins can't take an After= back out.
 
@@ -17,6 +17,8 @@ OnFailure=plymouth-quit.service
 
 [Service]
 Type=simple
+# the logo's panes snap together first (see /usr/libexec/opaline/splash-ready)
+ExecStartPre=-/usr/libexec/opaline/splash-ready
 ExecStartPre=-/usr/bin/plymouth deactivate
 ExecStart=greetd
 ExecStartPost=-/usr/bin/plymouth quit --retain-splash
