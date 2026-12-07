@@ -20,6 +20,14 @@ global.pebble.SetZ(10);
 global.shade = Sprite();
 global.shade.SetZ(5);
 
+# the name, centered under the floor the pebble hops along, so it reads as
+# Opaline starting up rather than a stray raindrop
+global.word_image = Image("wordmark.png");
+global.word_h = global.size * 0.42;
+global.word_w = global.word_image.GetWidth() * global.word_h / global.word_image.GetHeight();
+global.word = Sprite(global.word_image.Scale(global.word_w, global.word_h));
+global.word.SetPosition(global.width / 2 - global.word_w / 2, global.floor + global.size * 0.45, 1);
+
 # one hop every 46 frames (Plymouth refreshes at 50 Hz), seven hops per crossing
 global.hop_frames = 46;
 global.hop_height = global.size * 1.5;

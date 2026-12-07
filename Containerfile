@@ -5,12 +5,29 @@
 #
 # build/image.sh wraps this and turns the result into a VM disk or installer ISO.
 
+# --- fonts --------------------------------------------------------------------
+# Plus Jakarta Sans, pinned to one google/fonts commit and checked, so the
+# build can't silently pick up a different file. A stage of its own because
+# the art below draws with it too (the name on the boot screen).
+FROM --platform=$BUILDPLATFORM registry.fedoraproject.org/fedora:45 AS fonts
+RUN set -eu; \
+    base=https://raw.githubusercontent.com/google/fonts/8b11abe44fd77de37dc0b451d782c2b21335d684/ofl/plusjakartasans; \
+    mkdir -p /fonts; cd /fonts; \
+    curl -fsSLo PlusJakartaSans-VF.ttf "$base/PlusJakartaSans%5Bwght%5D.ttf"; \
+    curl -fsSLo PlusJakartaSans-Italic-VF.ttf "$base/PlusJakartaSans-Italic%5Bwght%5D.ttf"; \
+    curl -fsSLo OFL.txt "$base/OFL.txt"; \
+    printf '%s\n' \
+      "89b3fb38aa0d275d7a731d0d817a4f1622b316b4d7fbdedcf02ee9099ff68bc8  PlusJakartaSans-VF.ttf" \
+      "9529eb888668b6a3c6dd75b6341a2fc5263fb6c9e788822e6117c29dd9e8b115  PlusJakartaSans-Italic-VF.ttf" \
+      "995c7199cab65954f545996326755daee7b63cc6b42b06c13da1f9502ab08a99  OFL.txt" | sha256sum -c --quiet
+
 # --- art: everything visual is drawn from code at build time -----------------
 # These are plain image files, so on a cross-build this stage runs natively.
 FROM --platform=$BUILDPLATFORM registry.fedoraproject.org/fedora:45 AS art
 RUN dnf -y -q install python3-pillow python3-numpy librsvg2-tools xcursorgen && dnf clean all
 COPY art/ /art/
 COPY shell/assets/mark.svg /art/mark.svg
+COPY --from=fonts /fonts/ /fonts/
 RUN mkdir -p /out/backgrounds /out/cursors/Opaline-Delta /out/sounds /out/plymouth /out/avatars /out/fastfetch \
  && python3 /art/wallpaper.py /out/backgrounds/swell.png 3840 2160 \
  && python3 /art/wallpaper.py /out/backgrounds/coral.png 3840 2160 coral \
@@ -18,7 +35,7 @@ RUN mkdir -p /out/backgrounds /out/cursors/Opaline-Delta /out/sounds /out/plymou
  && python3 /art/wallpaper.py /out/backgrounds/graphite.png 3840 2160 graphite \
  && python3 /art/cursors.py /out/cursors/Opaline-Delta \
  && python3 /art/sounds.py /out/sounds \
- && python3 /art/bootsplash.py /art/mark.svg /out/plymouth \
+ && python3 /art/bootsplash.py /art/mark.svg /fonts/PlusJakartaSans-VF.ttf /out/plymouth \
  && python3 /art/avatars.py /out/avatars \
  && python3 /art/fastfetch_logo.py /out/fastfetch/logo.txt 30
 
@@ -59,19 +76,8 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         gvfs-mtp exfatprogs ntfs-3g \
  && dnf clean all
 
-# Plus Jakarta Sans, pinned to one google/fonts commit and checked, so the
-# build can't silently pick up a different file.
-RUN set -eu; \
-    base=https://raw.githubusercontent.com/google/fonts/8b11abe44fd77de37dc0b451d782c2b21335d684/ofl/plusjakartasans; \
-    dir=/usr/share/fonts/plus-jakarta-sans; mkdir -p "$dir"; cd "$dir"; \
-    curl -fsSLo PlusJakartaSans-VF.ttf "$base/PlusJakartaSans%5Bwght%5D.ttf"; \
-    curl -fsSLo PlusJakartaSans-Italic-VF.ttf "$base/PlusJakartaSans-Italic%5Bwght%5D.ttf"; \
-    curl -fsSLo OFL.txt "$base/OFL.txt"; \
-    printf '%s\n' \
-      "89b3fb38aa0d275d7a731d0d817a4f1622b316b4d7fbdedcf02ee9099ff68bc8  PlusJakartaSans-VF.ttf" \
-      "9529eb888668b6a3c6dd75b6341a2fc5263fb6c9e788822e6117c29dd9e8b115  PlusJakartaSans-Italic-VF.ttf" \
-      "995c7199cab65954f545996326755daee7b63cc6b42b06c13da1f9502ab08a99  OFL.txt" | sha256sum -c --quiet; \
-    fc-cache -f "$dir"
+COPY --from=fonts /fonts/ /usr/share/fonts/plus-jakarta-sans/
+RUN fc-cache -f /usr/share/fonts/plus-jakarta-sans
 
 # Flathub, so the store has more than what Fedora packages
 RUN mkdir -p /etc/flatpak/remotes.d \
