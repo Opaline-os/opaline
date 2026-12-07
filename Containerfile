@@ -120,7 +120,8 @@ RUN set -eu; \
     : "/root points at var/roothome, which only exists once booted; dracut chokes on the dangling link"; \
     mkdir -p /var/roothome; \
     dracut --force "/usr/lib/modules/$kver/initramfs.img" "$kver"; \
-    rmdir /var/roothome; \
+    : "rm, not rmdir: building x86_64 through Rosetta leaves its cache in root's home"; \
+    rm -rf /var/roothome; \
     rm -rf /var/tmp/* /tmp/*
 
 # The version is the Monday it ships (2026.12.07; see "Update Monday" in the

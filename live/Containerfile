@@ -22,7 +22,8 @@ RUN set -eux; \
     kver="$(ls /usr/lib/modules | head -1)"; \
     mkdir -p /var/roothome; \
     dracut --force --no-hostonly "/usr/lib/modules/$kver/initramfs.img" "$kver"; \
-    rm -rf /var/tmp/* /tmp/*
+    : "an x86_64 build through Rosetta leaves its cache here"; \
+    rm -rf /var/roothome/.cache /var/tmp/* /tmp/*
 
 # test builds only (TEST=1 build/live.sh): let the builder's key SSH in
 ARG TEST_SSH_KEY=""
