@@ -53,6 +53,7 @@ if [[ "${1:-}" == --utm ]]; then
   # run.sh's disk is a thin layer on top of the image; UTM wants one whole disk
   qemu-img convert -O qcow2 "$ROOT/out/$RUN_NAME.qcow2" "$fresh"
   rm -f "$ROOT/out/$RUN_NAME.qcow2"
+  echo "This copy starts at first-time setup, like a brand new computer."
   UTM_DISK="$fresh" exec "$ROOT/build/utm.sh"
 fi
 
