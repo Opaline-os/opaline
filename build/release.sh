@@ -50,7 +50,8 @@ isos=()
 for arch in $ARCHES; do
   echo
   echo "=== $arch"
-  ARCH="$arch" OPALINE_VERSION="$version" OPALINE_IMAGE="$image:latest" "$ROOT/build/live.sh"
+  # ONLINE: the installer downloads the system, so the ISO fits on a release
+  ARCH="$arch" ONLINE=1 OPALINE_VERSION="$version" OPALINE_IMAGE="$image:latest" "$ROOT/build/live.sh"
   iso="out/opaline-live-$arch.iso"
   size="$(stat -f %z "$iso")"
   ((size <= max_bytes)) || die "$iso is $((size / 1024 / 1024)) MB, over GitHub's 2 GB limit for release files"

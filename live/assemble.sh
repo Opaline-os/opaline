@@ -2,13 +2,11 @@
 # Packs a live root filesystem into a bootable ISO. Runs inside a throwaway
 # Fedora container (build/live.sh sets that up) with:
 #   /src    the live image's root, read-only
-#   /work   scratch space
+#   /work   scratch space; opaline/ is the system to install, an OCI directory,
+#           unless the installer is meant to download it (ONLINE=1 build/live.sh)
 #   /out    where the ISO goes
 #
 #   assemble.sh ARCH OUTPUT_NAME
-#
-# The system to install isn't on here: the installer downloads it, which keeps
-# the ISO under GitHub's 2 GB limit for release files.
 #
 # UEFI only. Secure Boot works because it boots through Fedora's signed shim
 # and GRUB, taken from the image itself.
@@ -52,6 +50,10 @@ mv "$rootfs/usr/lib/modules/$kver/initramfs.img" "$iso/images/pxeboot/initrd.img
 echo "== squashing it ($(du -sh "$rootfs" | cut -f1) before)"
 mksquashfs "$rootfs" "$iso/LiveOS/squashfs.img" -comp zstd -Xcompression-level 15 -b 1M -noappend -quiet
 rm -rf "$rootfs"
+
+if [[ -d /work/opaline ]]; then
+    mv /work/opaline "$iso/images/opaline"
+fi
 
 echo "== boot files"
 # newer bootupd keeps each package's EFI files in /usr/lib/efi/<pkg>/<ver>/,

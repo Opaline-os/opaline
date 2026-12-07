@@ -2,8 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Puts Opaline on this computer's disk: get online (it downloads while it
-// installs), pick the disk, say yes to erasing it, watch it hop, restart. The
+// Puts Opaline on this computer's disk: get online (only if the stick doesn't
+// carry Opaline itself and it has to be downloaded), pick the disk, say yes to erasing it, watch it hop, restart. The
 // account and the rest get set up on first boot.
 Item {
     id: root
@@ -23,6 +23,8 @@ Item {
     property var diskContents: []
     property bool hasTpm: false
     property bool encrypt: false
+    // whether the stick carries Opaline or the installer downloads it
+    property bool carried: false
 
     property string stage: ""
     property real progress: 0
@@ -116,6 +118,13 @@ Item {
 
     Process {
         running: true
+        command: ["test", "-r", "/run/initramfs/live/images/opaline/index.json"]
+        // qmllint disable signal-handler-parameters
+        onExited: code => root.carried = code === 0
+    }
+
+    Process {
+        running: true
         command: ["test", "-e", "/sys/class/tpm/tpm0"]
         // qmllint disable signal-handler-parameters
         onExited: code => root.hasTpm = code === 0
@@ -131,7 +140,7 @@ Item {
         log = [];
         downloaded = 0;
         downloadSize = 0;
-        stage = "Checking the internet connection";
+        stage = carried ? "Getting the disk ready" : "Checking the internet connection";
         progress = 0.02;
         go("installing");
         const args = ["pkexec", "/usr/libexec/opaline/install-to-disk", disk.path];
@@ -148,6 +157,7 @@ Item {
             "Checking the internet connection": 0.02,
             "Getting the disk ready": 0.04,
             "Downloading Opaline": 0.06,
+            "Copying Opaline": 0.1,
             "Setting up startup": 0.88,
             "Finishing up": 0.95,
             "Done": 1
@@ -199,11 +209,10 @@ Item {
         log = next.length > 200 ? next.slice(next.length - 200) : next;
     }
 
-    // after the last byte comes in, bootc still has to unpack and write it all,
-    // and says nothing while it does, so creep toward the next stage: quick at
-    // first, slowing as it goes, never past it
+    // bootc says nothing while it copies (or unpacks what it downloaded), so
+    // creep toward the next stage: quick at first, slowing as it goes, never past it
     Timer {
-        running: root.page === "installing" && root.failure === "" && root.stage === "Downloading Opaline"
+        running: root.page === "installing" && root.failure === "" && (root.stage === "Copying Opaline" || root.stage === "Downloading Opaline")
         interval: 500
         repeat: true
         onTriggered: root.progress += (0.86 - root.progress) * 0.006
@@ -473,7 +482,7 @@ Item {
                         text: "Install Opaline"
                         implicitWidth: 180
                         onClicked: {
-                            root.askOnline = root.askOnline || !Net.online;
+                            root.askOnline = root.askOnline || !root.carried && !Net.online;
                             root.go(root.askOnline ? "online" : "disk");
                         }
                     }
@@ -757,7 +766,7 @@ Item {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: root.failure ? root.failure : (root.stage === "Downloading Opaline" && root.downloadSize > 0 && root.downloaded < root.downloadSize ? (root.downloaded / 1e9).toFixed(1) + " of " + (root.downloadSize / 1e9).toFixed(1) + " GB. " : "") + "Keep the laptop plugged in and online, and the USB stick where it is."
+                    text: root.failure ? root.failure : (root.stage === "Downloading Opaline" && root.downloadSize > 0 && root.downloaded < root.downloadSize ? (root.downloaded / 1e9).toFixed(1) + " of " + (root.downloadSize / 1e9).toFixed(1) + " GB. " : "") + (root.carried ? "This takes a few minutes. Keep the laptop plugged in and the USB stick where it is." : "Keep the laptop plugged in and online, and the USB stick where it is.")
                     color: root.failure ? Theme.danger : Theme.ink2
                     font.family: Theme.font
                     font.pixelSize: 14

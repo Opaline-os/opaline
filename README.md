@@ -100,10 +100,11 @@ and "Install Opaline" in the app grid brings it back. Installing asks which
 disk (it names what's on it before erasing anything), offers to encrypt it
 with the laptop's TPM chip, and restarts into first-time setup.
 
-The installer downloads Opaline as it goes (about 2 GB), so the laptop needs
-Wi-Fi or a cable; it asks you to get online first if you aren't. That keeps
-the stick down to the live session alone, and every install gets the newest
-version instead of whatever was on the stick.
+The release ISOs download Opaline as they install (about 2 GB), so the
+laptop needs Wi-Fi or a cable; the installer asks you to get online first if
+you aren't. That's what gets them under GitHub's 2 GB file limit, and every
+install gets the newest version. An ISO you build yourself carries Opaline on
+the stick instead (about 4.5 GB) and installs with no internet at all.
 
 Flash it to a USB stick with [Fedora Media Writer](https://fedoraproject.org/workstation/download)
 or balenaEtcher and boot from it (usually F12, F2 or Esc at power-on). It's
@@ -120,7 +121,7 @@ laptop. The keyboard's Search key is Super. Sound on some Chromebook models
 needs extra work under any Linux.
 
 To build the ISO yourself, `ARCH=x86_64 build/live.sh` makes
-`out/opaline-live-x86_64.iso`. It's a cross-build from an ARM Mac, so it takes
+`out/opaline-live-x86_64.iso` (add `ONLINE=1` for the small downloading kind). It's a cross-build from an ARM Mac, so it takes
 a while (the package install runs under emulation). Once it's on the laptop,
 nothing is emulated. To try the installer in a VM first: `build/live.sh`, then
 `LIVE=1 build/run.sh` boots the stick next to an empty disk, and `INSTALLED=1

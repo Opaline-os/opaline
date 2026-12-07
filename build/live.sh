@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Builds the live USB: boots into Opaline, offers to install it. The installer
-# downloads the system from a registry (see build/release.sh), so the ISO is
-# just the live session, about 1.8 GB.
+# Builds the live USB: boots into Opaline, offers to install it.
 #
 #   build/live.sh                 -> out/opaline-live-aarch64.iso (for VMs on this Mac)
 #   ARCH=x86_64 build/live.sh     -> out/opaline-live-x86_64.iso  (for a laptop)
+#
+# The stick carries Opaline with it (about 4.5 GB), so installing needs no
+# internet. ONLINE=1 leaves that out and has the installer download it instead
+# (about 1.8 GB), which is what releases do to fit GitHub's 2 GB file limit.
 #
 # TEST=1 makes a test build (-test in the name) the builder's SSH key can log
 # into as liveuser, for poking at it while testing. Don't hand those out.
@@ -21,8 +23,8 @@ ARCH="${ARCH:-aarch64}"
 version="${OPALINE_VERSION:-$(date +%Y.%m.%d)-dev}"
 [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || { echo "$(basename "$0"): OPALINE_VERSION '$version' has odd characters in it" >&2; exit 1; }
 
-# Where the installer downloads Opaline from, and where installs look for
-# updates. Worked out from the GitHub repo this folder pushes to, so it's
+# Where installs look for updates (and where an ONLINE=1 stick downloads
+# Opaline from). Worked out from the GitHub repo this folder pushes to, so it's
 # ghcr.io/<you>/opaline:latest unless OPALINE_IMAGE says otherwise.
 image="${OPALINE_IMAGE:-}"
 source_label=""
@@ -33,11 +35,12 @@ if [[ "$origin" =~ github\.com[:/]([^/]+)/([^/.]+) ]]; then
   # links the image to the repo on GitHub's side
   source_label="--label org.opencontainers.image.source=https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 fi
-if [[ -z "$image" ]]; then
-  echo "$(basename "$0"): the installer downloads Opaline, so it needs to know from where. Push this repo to GitHub first, or set OPALINE_IMAGE=ghcr.io/you/opaline:latest" >&2
+if [[ -z "$image" && -n "${ONLINE:-}" ]]; then
+  echo "$(basename "$0"): an ONLINE=1 stick downloads Opaline, so it needs to know from where. Push this repo to GitHub first, or set OPALINE_IMAGE=ghcr.io/you/opaline:latest" >&2
   exit 1
 fi
-[[ "$image" =~ ^[a-z0-9][a-z0-9./_:-]*$ ]] || { echo "$(basename "$0"): OPALINE_IMAGE '$image' isn't an image name (lowercase, no spaces)" >&2; exit 1; }
+[[ -z "$image" ]] && echo "note: no GitHub repo or OPALINE_IMAGE, so what this installs won't get updates"
+[[ -z "$image" || "$image" =~ ^[a-z0-9][a-z0-9./_:-]*$ ]] || { echo "$(basename "$0"): OPALINE_IMAGE '$image' isn't an image name (lowercase, no spaces)" >&2; exit 1; }
 
 case "$ARCH" in
   aarch64) platform=linux/arm64; suffix="" ;;
@@ -58,14 +61,21 @@ fi
 "$VM" start >/dev/null
 "$VM" sync
 
-echo "building the system image ($system, version $version, installs from $image)"
+echo "building the system image ($system, version $version, updates from ${image:-nowhere})"
 "$VM" ssh "cd ~/opaline && sudo podman build --layers --platform $platform --build-arg OPALINE_VERSION=$version --build-arg OPALINE_IMAGE=$image $source_label -t $system ."
 
 echo "building the live layer on top ($live)"
 "$VM" ssh "cd ~/opaline/live && sudo podman build --layers --platform $platform --build-arg BASE=$system $key_arg -t $live ."
 
-# everything below happens in the builder; the work dir holds ~8 GB at peak
+# everything below happens in the builder; the work dir holds ~10 GB at peak
 "$VM" ssh "sudo rm -rf ~/opaline/out/live-work && mkdir -p ~/opaline/out/live-work"
+if [[ -z "${ONLINE:-}" ]]; then
+  # An OCI directory, not an oci-archive: the installer reads a directory
+  # straight off the stick, while an archive gets unpacked into /var/tmp first,
+  # which on a live system is RAM and runs out partway through.
+  echo "packing the system to install"
+  "$VM" ssh "sudo podman push --compression-format=gzip --force-compression $system oci:\$HOME/opaline/out/live-work/opaline:latest"
+fi
 
 # The ISO's files get labeled for SELinux here, and the builder's kernel only
 # accepts labels its own loaded policy knows. If the image's policy is newer,
