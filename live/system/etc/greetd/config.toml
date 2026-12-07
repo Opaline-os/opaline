@@ -1,12 +1,13 @@
 # Live USB: straight into the desktop as liveuser. Logging out lands on the
-# normal login screen, where liveuser has no password.
+# normal login screen, where liveuser has no password. Both log to the journal
+# rather than the screen (see /etc/greetd/config.toml in the installed system).
 [terminal]
 vt = 1
 
 [initial_session]
-command = "opaline-session"
+command = "systemd-cat --identifier=opaline-session opaline-session"
 user = "liveuser"
 
 [default_session]
-command = "opaline-greeter"
+command = "systemd-cat --identifier=opaline-greeter opaline-greeter"
 user = "greetd"

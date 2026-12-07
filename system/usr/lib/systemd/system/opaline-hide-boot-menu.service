@@ -1,0 +1,13 @@
+[Unit]
+Description=Hide the boot menu on normal starts
+Documentation=file:/usr/libexec/opaline/hide-boot-menu
+# only on GRUB machines set up by bootupd (that grub.cfg reads user.cfg)
+ConditionPathExists=/boot/grub2/grub.cfg
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/opaline/hide-boot-menu
+
+[Install]
+WantedBy=multi-user.target

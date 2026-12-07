@@ -1,8 +1,13 @@
 # Opaline's login screen: a glass greeter on a tiny Hyprland. It also runs
 # first-time setup when there are no accounts yet.
+#
+# Everything here runs through systemd-cat: greetd hands its sessions tty1,
+# which is the screen between the boot splash and the login screen, and
+# Hyprland's launcher prints a warning there on every start. In the journal
+# instead (journalctl -t opaline-greeter).
 [terminal]
 vt = 1
 
 [default_session]
-command = "opaline-greeter"
+command = "systemd-cat --identifier=opaline-greeter opaline-greeter"
 user = "greetd"

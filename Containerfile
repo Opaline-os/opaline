@@ -97,13 +97,13 @@ RUN set -eu; \
     gtk-update-icon-cache -qf /usr/share/icons/Opaline; \
     glib-compile-schemas /usr/share/glib-2.0/schemas; \
     if [ -n "$AUTOLOGIN_USER" ]; then \
-        printf '\n# test build: log straight in\n[initial_session]\ncommand = "opaline-session"\nuser = "%s"\n' "$AUTOLOGIN_USER" >> /etc/greetd/config.toml; \
+        printf '\n# test build: log straight in\n[initial_session]\ncommand = "systemd-cat --identifier=opaline-session opaline-session"\nuser = "%s"\n' "$AUTOLOGIN_USER" >> /etc/greetd/config.toml; \
     else \
         cat /usr/share/opaline/greetd/setup-session.toml >> /etc/greetd/config.toml; \
     fi; \
     systemd-sysusers /usr/lib/sysusers.d/opaline-setup.conf; \
     systemctl enable greetd.service bluetooth.service NetworkManager.service tuned.service tuned-ppd.service cups.socket avahi-daemon.service \
-        opaline-update.timer opaline-update-status.service; \
+        opaline-update.timer opaline-update-status.service opaline-hide-boot-menu.service; \
     : "bootc's own update timer restarts the computer by itself; ours only downloads"; \
     systemctl mask bootc-fetch-apply-updates.timer; \
     : "the shell is the password prompt now; two agents would fight over it"; \

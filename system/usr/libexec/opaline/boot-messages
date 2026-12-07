@@ -8,7 +8,8 @@
 # in /usr/lib/bootc/kargs.d/10-opaline-splash.toml; "on" takes those back out of
 # this computer's own arguments, so the classic scrolling text shows instead.
 # The change is a new boot entry, so it lands on the next restart, and the
-# previous entry stays in the boot menu if anything goes wrong.
+# previous entry stays in the boot menu if anything goes wrong (the menu is
+# hidden; hold Esc while starting up to see it).
 set -euo pipefail
 
 QUIET=(rhgb quiet splash loglevel=3 rd.udev.log_level=3 udev.log_level=3

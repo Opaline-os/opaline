@@ -19,7 +19,9 @@ import socket
 import struct
 import sys
 
-SESSION = ["opaline-session"]
+# through systemd-cat so the desktop's startup chatter goes to the journal, not
+# onto tty1 where it flashes up before the desktop draws
+SESSION = ["systemd-cat", "--identifier=opaline-session", "opaline-session"]
 
 
 class Greetd:

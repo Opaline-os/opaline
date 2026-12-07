@@ -1,0 +1,29 @@
+#!/usr/bin/bash
+# Keeps GRUB's menu out of sight on a normal start.
+#
+# bootupd's grub.cfg flashes the menu for a second on every boot ("GRUB version
+# 2.12", a box, a countdown), which looks like something went wrong. /boot isn't
+# part of the image, so it can't ship a setting there; instead this adds one to
+# /boot/grub2/user.cfg, which that grub.cfg reads right after its own timeout.
+# Holding Esc while the computer starts still brings the menu up, and GRUB
+# still shows it by itself after a start that failed.
+#
+# Runs at every boot and does nothing once the line is there. grub2-setpassword
+# rewrites user.cfg, so this puts the line back after that.
+set -euo pipefail
+
+cfg=/boot/grub2/user.cfg
+line="set timeout_style=hidden"
+
+grep -qsxF "$line" "$cfg" && exit 0
+
+# ostree keeps /boot read-only; open it just long enough to write
+remounted=0
+if findmnt -no OPTIONS /boot | tr , '\n' | grep -qx ro; then
+    mount -o remount,rw /boot
+    remounted=1
+fi
+trap 'if (( remounted )); then mount -o remount,ro /boot; fi' EXIT
+
+printf '%s\n' "# Opaline: start straight through. Hold Esc while starting up to get the menu." "$line" >> "$cfg"
+echo "hid the boot menu"
