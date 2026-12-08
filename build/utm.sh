@@ -150,6 +150,10 @@ else
   if ! plutil -extract Sound.0.Hardware raw -o - "$BUNDLE/config.plist" >/dev/null 2>&1; then
     plutil -replace Sound -json "[{\"Hardware\": \"$SOUND\"}]" "$BUNDLE/config.plist"
     echo "gave $NAME sound"
+    # UTM keeps a VM's settings in memory and won't see the edit until it restarts
+    if pgrep -xq UTM; then
+      echo "        Quit UTM (Cmd+Q) and open it again so it picks that up, or the VM stays silent."
+    fi
   fi
   echo "refreshed the disk in $BUNDLE"
 fi
