@@ -104,9 +104,10 @@ RUN dnf -y install --setopt=install_weak_deps=False \
  && dnf clean all
 
 # Hyprland with Opaline's patches, over the stock one from the layer above.
-# --oldpackage because the COPR may have moved past the pinned version.
+# --oldpackage because the COPR may have moved past the pinned version, and
+# --nosignature because it was built a stage ago, not downloaded.
 COPY --from=hyprland /rpms/ /tmp/hyprland-rpms/
-RUN rpm -U --oldpackage --replacepkgs /tmp/hyprland-rpms/*.rpm \
+RUN rpm -U --oldpackage --replacepkgs --nosignature /tmp/hyprland-rpms/*.rpm \
  && rm -rf /tmp/hyprland-rpms
 
 # VMs have no radios, so vm-wifi and vm-bluetooth give them pretend ones: a
