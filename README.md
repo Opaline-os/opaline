@@ -51,11 +51,10 @@ Windows.
   password prompt in the same glass as everything else.
 - **Notices when something breaks**, in words a person would use: an app
   crashed, a background service gave up, the disk is full, memory ran out.
-  Hit Explain for what happened and what to try. Full disks and memory get
-  Opaline's own answer; crashes and failed services get a closer look from
-  Claude if you paste your own API key into Settings > Advanced. Only that
-  one problem's log lines go out, with your name and home folder stripped,
-  and only when you press the button.
+  Hit Explain and a small AI that runs on the computer itself (Qwen2.5 1.5B
+  through llama.cpp) says what happened and what to try. No account, no API
+  key, nothing sent anywhere. It doesn't read raw stack traces (small models
+  make things up from those); Opaline reads the trace and hands it the facts.
 - **A login screen and first-time setup.** A fresh install boots into a
   hidden setup account that asks your name, Wi-Fi, time zone and favorite
   color, makes your account, then hands you to the login screen with it picked.

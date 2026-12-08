@@ -6,8 +6,8 @@ so this only speaks up for four things: one of your apps crashed, a service
 failed, the disk filled up, or memory ran out and something got closed. Each
 becomes a notice with an Explain button. The details are kept (with your name,
 home folder and computer name taken out) in ~/.local/state/opaline/errors/ for
-/usr/libexec/opaline/explain, and nothing leaves the computer unless you press
-Explain.
+/usr/libexec/opaline/explain, which explains them on this computer: nothing
+gets sent anywhere.
 
 Run by opaline-error-watch.service in the desktop session. "Tell me when
 something breaks" in Settings > Advanced turns the notices off.
@@ -59,8 +59,8 @@ def text_of(value):
 class Redactor:
     """Takes your name, home folder and computer name out of log lines.
 
-    Done before anything is saved, so neither "Copy details" nor Explain ever
-    hands them on.
+    Done before anything is saved, so "Copy details" never hands them on to
+    whoever you paste it to.
     """
 
     def __init__(self):
@@ -143,6 +143,8 @@ def describe_unit(unit, user):
         desc = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         desc = ""
+    # a trailing aside like "(applied on next restart)" just gets cut off in a notice
+    desc = re.sub(r"\s*\([^()]*\)$", "", desc)
     return desc or re.sub(r"\.(service|socket|timer|mount|scope)$", "", unit)
 
 
@@ -160,6 +162,13 @@ def trim(text, lines=DETAIL_LINES):
     if len(kept) > lines:
         kept = kept[:lines] + [f"… {len(kept) - lines} more lines"]
     return "\n".join(kept)
+
+
+def crash_report(message):
+    """The crash report without its list of loaded libraries, which can run to
+    hundreds of lines and would push the stack trace (the useful part) out."""
+    kept = [line for line in message.splitlines() if not line.lstrip().startswith("Module ")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept))
 
 
 def classify(entry):
@@ -180,7 +189,7 @@ def classify(entry):
             "subject": app,
             "title": f"{app} crashed",
             "body": "It closed by itself. Anything you hadn't saved in it may be gone.",
-            "details": trim(f"{app} ({exe or comm}) stopped with {signal or 'a crash'}.\n\n{message}"),
+            "details": trim(f"{app} ({exe or comm}) stopped with {signal or 'a crash'}.\n\n{crash_report(message)}"),
         }
 
     if message_id == UNIT_FAILED:
@@ -286,7 +295,9 @@ class Gate:
 def main():
     gate = Gate()
     journal = subprocess.Popen(
-        ["journalctl", "--follow", "--lines=0", "--output=json", "--priority=warning"],
+        # --all: without it, any field over 4 KB comes through as null, and a
+        # crash report with its stack trace always is
+        ["journalctl", "--follow", "--lines=0", "--output=json", "--all", "--priority=warning"],
         stdout=subprocess.PIPE, text=True, bufsize=1)
     for line in journal.stdout:
         try:

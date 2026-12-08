@@ -5,7 +5,7 @@ import Quickshell.Wayland
 
 // What the Explain button on a problem notice opens: what happened and what
 // to try, in plain words. /usr/libexec/opaline/explain does the work (its own
-// notes, or Claude when there's a key); this is just the card.
+// notes, or the small AI that runs on this computer); this is just the card.
 // `qs ipc call problem explain <id>` opens it. (Not "show": that word is taken
 // by `qs ipc show`, and the command line trips over it.)
 Scope {
@@ -17,7 +17,7 @@ Scope {
     property var answer: null
     property string failure: ""
     property bool copied: false
-    readonly property bool fromClaude: answer !== null && answer.source === "claude"
+    readonly property bool fromAi: answer !== null && answer.source === "ai"
 
     function show(id) {
         problemId = id;
@@ -26,6 +26,8 @@ Scope {
         copied = false;
         loading = true;
         open = true;
+        // a second Explain while the first is still thinking replaces it
+        helper.running = false;
         helper.command = ["/usr/libexec/opaline/explain", id];
         helper.running = true;
     }
@@ -178,7 +180,9 @@ Scope {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Reading what the computer wrote down. This can take a few seconds."
+                            width: content.width - 26
+                            wrapMode: Text.Wrap
+                            text: "Reading what the computer wrote down. The AI runs right here, so give it a moment."
                             color: Theme.ink2
                             font.family: Theme.font
                             font.pixelSize: 13
@@ -247,35 +251,6 @@ Scope {
                         }
                     }
 
-                    // for whoever's helping, when the fix needs a terminal
-                    Rectangle {
-                        visible: root.answer !== null && root.answer.command !== ""
-                        width: parent.width
-                        height: command.implicitHeight + 24
-                        radius: 12
-                        color: Theme.wash(0.06)
-                        border.color: Theme.edge(0.9)
-                        Text {
-                            id: command
-                            x: 14
-                            y: 12
-                            width: parent.width - 28 - copyCommand.width - 8
-                            wrapMode: Text.WrapAnywhere
-                            text: root.answer ? root.answer.command : ""
-                            color: Theme.ink
-                            font.family: "monospace"
-                            font.pixelSize: 12
-                        }
-                        ToastButton {
-                            id: copyCommand
-                            anchors.right: parent.right
-                            anchors.rightMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Copy"
-                            onClicked: root.copy(root.answer.command)
-                        }
-                    }
-
                     Text {
                         width: parent.width
                         visible: root.answer !== null && root.answer.hint !== ""
@@ -290,7 +265,7 @@ Scope {
                     Text {
                         width: parent.width
                         visible: root.answer !== null
-                        text: root.copied ? "Copied." : root.fromClaude ? "Explained by Claude. It can be wrong." : "From Opaline's own notes."
+                        text: root.copied ? "Copied." : root.fromAi ? "Explained by the AI built into Opaline. It can be wrong." : "From Opaline's own notes."
                         color: Theme.ink3
                         font.family: Theme.font
                         font.pixelSize: 11
@@ -304,16 +279,6 @@ Scope {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 10
-                            PillButton {
-                                visible: root.answer !== null && root.answer.needsKey
-                                primary: false
-                                text: "Add a key"
-                                implicitWidth: 112
-                                onClicked: {
-                                    root.close();
-                                    ShellState.openSettingsWindow("advanced");
-                                }
-                            }
                             PillButton {
                                 visible: root.answer !== null && root.answer.details !== ""
                                 primary: false

@@ -19,60 +19,8 @@ SettingsPage {
     Component.onCompleted: {
         installed.running = true;
         status.running = true;
-        keyCheck.running = true;
     }
 
-    // the Claude key for Explain lives in a file only you can read
-    // (/usr/libexec/opaline/explain keeps it); it goes over on stdin, never as an argument
-    readonly property string explainer: "/usr/libexec/opaline/explain"
-    property bool hasKey: false
-    property bool keyBusy: false
-    property string keyProblem: ""
-    property string pendingKey: ""
-
-    function saveKey(key) {
-        const trimmed = key.trim();
-        if (!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(trimmed)) {
-            keyProblem = "That doesn't look like a Claude API key. They start with sk-ant-.";
-            return;
-        }
-        pendingKey = trimmed;
-        keyBusy = true;
-        keyWrite.command = [explainer, "--set-key"];
-        keyWrite.running = true;
-    }
-    function forgetKey() {
-        keyBusy = true;
-        keyWrite.command = [explainer, "--forget-key"];
-        keyWrite.running = true;
-    }
-    Process {
-        id: keyCheck
-        command: [page.explainer, "--has-key"]
-        // qmllint disable signal-handler-parameters
-        onExited: code => page.hasKey = code === 0
-    }
-    Process {
-        id: keyWrite
-        stdinEnabled: true
-        stderr: StdioCollector {
-            id: keyErrors
-        }
-        onStarted: {
-            write(page.pendingKey + "\n");
-            page.pendingKey = "";
-            stdinEnabled = false;
-        }
-        onExited: code => {
-            page.keyBusy = false;
-            stdinEnabled = true;
-            page.keyProblem = code === 0 ? "" : (keyErrors.text.trim().replace(/^explain: /, "") || "Couldn't save the key.");
-            if (code === 0)
-                keyField.text = "";
-            keyCheck.running = true;
-        }
-        // qmllint enable signal-handler-parameters
-    }
     Process {
         id: installed
         command: ["test", "-e", "/run/ostree-booted"]
@@ -154,86 +102,22 @@ SettingsPage {
     }
     Rectangle {
         width: page.bodyWidth
-        height: keyBox.implicitHeight + 32
+        height: aiNote.implicitHeight + 28
         radius: 14
         color: Theme.surface(0.7)
         border.color: Theme.edge(0.9)
-
-        Column {
-            id: keyBox
+        Text {
+            id: aiNote
             x: 16
-            y: 16
+            y: 14
             width: parent.width - 32
-            spacing: 12
-
-            Text {
-                width: parent.width
-                wrapMode: Text.Wrap
-                text: "Each notice has an Explain button. Crashes and failed services get a closer look from Claude, using your own API key from console.anthropic.com (any use is billed to that account). Only that one problem's log lines are sent, with your name and home folder taken out, and only when you press Explain."
-                lineHeight: 1.3
-                color: Theme.ink2
-                font.family: Theme.font
-                font.pixelSize: 12
-                font.weight: Font.Medium
-            }
-
-            Item {
-                visible: page.hasKey
-                width: parent.width
-                height: 36
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Claude API key added"
-                    color: Theme.ink
-                    font.family: Theme.font
-                    font.pixelSize: 13
-                    font.weight: Font.Bold
-                }
-                PillButton {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    primary: false
-                    text: "Remove"
-                    implicitWidth: 100
-                    busy: page.keyBusy
-                    onClicked: page.forgetKey()
-                }
-            }
-            Row {
-                visible: !page.hasKey
-                width: parent.width
-                spacing: 10
-                GlassField {
-                    id: keyField
-                    width: parent.width - saveKey.width - 10
-                    height: 40
-                    icon: Icons.lock
-                    password: true
-                    placeholder: "Paste a Claude API key (sk-ant-…)"
-                    failed: page.keyProblem !== ""
-                    onEdited: page.keyProblem = ""
-                    onAccepted: page.saveKey(text)
-                }
-                PillButton {
-                    id: saveKey
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Save"
-                    implicitWidth: 90
-                    busy: page.keyBusy
-                    enabled: keyField.text.trim().length > 0
-                    onClicked: page.saveKey(keyField.text)
-                }
-            }
-            Text {
-                visible: page.keyProblem !== ""
-                width: parent.width
-                wrapMode: Text.Wrap
-                text: page.keyProblem
-                color: Theme.danger
-                font.family: Theme.font
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
-            }
+            wrapMode: Text.Wrap
+            text: "Each notice has an Explain button. A small AI that lives on this computer reads what went wrong and puts it in plain words. No account, nothing to pay for, and nothing leaves the computer."
+            lineHeight: 1.3
+            color: Theme.ink2
+            font.family: Theme.font
+            font.pixelSize: 12
+            font.weight: Font.Medium
         }
     }
 

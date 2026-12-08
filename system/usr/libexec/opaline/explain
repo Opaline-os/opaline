@@ -1,20 +1,24 @@
 #!/usr/bin/python3 -I
 """Explains a problem error-watch caught, in plain words, for the Explain card.
 
-  explain ID           the explanation for ~/.local/state/opaline/errors/ID.json, as JSON
-  explain --set-key    read a Claude API key from stdin and keep it (readable only by you)
-  explain --forget-key throw the key away
-  explain --has-key    exit 0 if there's a key, 1 if not
+  explain ID    the explanation for ~/.local/state/opaline/errors/ID.json, as JSON
 
-Some problems (a full disk, running out of memory) say everything there is to
-say, so Opaline's own notes answer those, offline. Crashes and failed services
-get a closer look from Claude when there's a key, using only that problem's
-log lines, already stripped of your name and home folder by error-watch.
-Without a key (or if Claude can't be reached) the notes still give a general
-answer. Claude's answer is kept with the problem, so opening it again is free.
+Everything happens on this computer: a small language model (Qwen2.5 1.5B,
+run by llama.cpp) writes the explanation, so there's no account, no key and
+nothing sent anywhere.
 
-The JSON is {"ok": true, "source": "claude" | "notes", "headline", "what",
-"steps": [...], "command", "details", "hint"} or {"ok": false, "problem"}.
+A model that size is good at putting facts into friendly words and bad at
+reading stack traces (it makes things up), so it isn't asked to. For a crash,
+the rules below read the trace and hand the model what they found ("it crashed
+inside the graphics driver"). For a failed service it gets the service's own
+log lines, which are written for people and which it handles well. A full
+disk or running out of memory needs no model at all: Opaline's own notes say
+it all. If the model can't run, the notes answer everything.
+
+Answers are kept with the problem, so opening it again is instant.
+
+The JSON is {"ok": true, "source": "ai" | "notes", "title", "headline",
+"what", "steps": [...], "details", "hint"} or {"ok": false, "problem"}.
 """
 
 import json
@@ -23,41 +27,93 @@ import re
 import sys
 from pathlib import Path
 
-MODEL = "claude-opus-5-5"
+MODEL = Path("/usr/share/opaline/models/qwen2.5-1.5b-instruct-q4_k_m.gguf")
 HOME = str(Path.home())
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state") / "opaline" / "errors"
-KEY_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") / "opaline" / "claude-key"
-KEY_SHAPE = re.compile(r"^sk-ant-[A-Za-z0-9_-]{20,}$")
-ADD_A_KEY = "Add a Claude API key in Settings > Advanced and Explain will read the actual error next time."
 
 SYSTEM = """\
-You explain computer problems to people who aren't technical. The computer runs \
-Opaline, a Fedora-based Linux desktop: Hyprland draws the windows, a Quickshell \
-shell draws the top bar, dock and Settings, apps come from Flatpak and Fedora \
-packages, and updates are whole-system images that can be rolled back from the \
-boot menu.
-
-You get one problem the system caught, with its log lines. Explain what happened \
-and what the person can do about it:
-- Plain words. No jargon, no quoting the logs, no blaming the person.
-- If the logs don't show the cause, say it's not clear from what's here. Don't guess.
-- Steps are things someone can do from the desktop: reopen the app, restart, free \
-up space, check for updates in Software, a page in Settings. At most four.
-- If the real fix needs a terminal, say it needs someone comfortable with one, and \
-put the exact command in `command`. Otherwise leave `command` empty.
-- `headline` is a few words, like a title. `what` is two or three short sentences."""
+You explain computer problems to people who aren't technical, on Opaline, a Linux desktop.
+You get one problem the computer caught, and either what Opaline found out about it or what the computer wrote in its log. Explain it like a patient friend who knows computers.
+- Plain words. Never quote the log, never name libraries, files or error codes, never blame the person.
+- Say only what you were told. If it doesn't show why, say it isn't clear.
+- When an app crashes, anything not saved in it may be gone, and the rest of the computer is fine.
+- Steps are things anyone can do: open the app again, restart the computer, check a cable or drive, look for updates in Software. One to three steps.
+- headline: a few words. what: one or two short sentences."""
 
 SCHEMA = {
     "type": "object",
     "properties": {
         "headline": {"type": "string"},
         "what": {"type": "string"},
-        "steps": {"type": "array", "items": {"type": "string"}},
-        "command": {"type": "string"},
+        "steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3},
     },
-    "required": ["headline", "what", "steps", "command"],
-    "additionalProperties": False,
+    "required": ["headline", "what", "steps"],
 }
+
+# Worked examples, one of each kind of question. Small models copy the shape of
+# an example far more reliably than they follow rules, so these carry the tone.
+EXAMPLES = [
+    ("The app called Photos crashed.\nWhat Opaline found: it crashed inside the graphics driver, while drawing on the screen.",
+     {"headline": "Photos tripped over the graphics",
+      "what": "Photos closed while drawing on the screen. That points at the graphics driver more than at "
+              "Photos itself. Anything unsaved in it may be gone.",
+      "steps": ["Open Photos again.", "If it keeps happening, restart the computer.",
+                "Look for updates in Software, since graphics fixes come through there."]}),
+    ("Network folders stopped working.\nIts log:\nmount-nas.service failed: exit-code.\n"
+     "mount error(113): could not connect to 192.0.2.10: No route to host",
+     {"headline": "Couldn't reach the network folder",
+      "what": "The computer tried to open a shared folder on another device and couldn't find that device "
+              "on the network.",
+      "steps": ["Make sure the other device is turned on.",
+                "Check that this computer is on the same Wi-Fi or network.",
+                "Restart the computer to try again."]}),
+]
+
+# case matters: a loose "libgl" would also match libglib, which nearly every app loads
+GRAPHICS = re.compile(r"\b(libgallium|libGL(X\w*|dispatch)?\.|libEGL|libGLES|libvulkan|libdrm|libgbm|"
+                      r"\w*mesa\w*\.so|libnvidia|radeonsi|amdgpu|gsk_gl_|gsk_vulkan_)")
+IDLE = re.compile(r"^(__syscall_cancel_arch|ppoll|poll|epoll_wait|g_main_context_\w+|g_main_loop_run|"
+                  r"g_application_run|main|__libc_start\w*|_start|syscall|g_cond_wait\w*)$")
+FRAME = re.compile(r"#\d+\s+0x[0-9a-f]+\s+(\S+)\s+\(([^)]*)\)")
+
+
+def crash_findings(details):
+    """What the crash report shows, in plain words, for the model to explain."""
+    signal = re.search(r"stopped with (SIG\w+)", details)
+    signal = signal.group(1) if signal else ""
+    # the first stack trace is the thread that crashed
+    first = details.split("Stack trace of thread", 2)
+    frames = FRAME.findall(first[1]) if len(first) > 1 else []
+    top = frames[:8]
+
+    if any(GRAPHICS.search(f"{name} {where}") for name, where in top):
+        return "it crashed inside the graphics driver, while drawing on the screen."
+    if signal == "SIGABRT":
+        if any("malloc" in name or "alloc" in name for name, _ in top):
+            return "it stopped itself after running short of memory."
+        return "it noticed something had gone wrong and stopped itself on purpose, which is how apps avoid making things worse."
+    # names can carry compiler suffixes (".isra.0") and symbol versions ("@@GLIBC_2.34")
+    if top and all(IDLE.match(re.sub(r"[.@].*", "", name)) for name, _ in top):
+        return "it wasn't in the middle of anything when it stopped, so the log doesn't show why."
+    if signal in ("SIGSEGV", "SIGBUS", "SIGILL"):
+        return "it ran into a bug in the app itself. The log doesn't say what it was doing at the time."
+    return "the log doesn't show why."
+
+
+def service_log(details):
+    # the lines systemd adds itself ("Started", "Failed with result") say nothing new
+    keep = [re.sub(r"^\w{3} \d\d \d\d:\d\d:\d\d \S+ ", "", line) for line in details.splitlines()
+            if line.strip() and not re.search(r"systemd\[\d+\]: (Started|Starting|Stopped|Stopping)", line)]
+    return "\n".join(keep[-25:])[:2500]
+
+
+def question(problem):
+    title = problem["title"]
+    if problem["kind"] == "crash":
+        # "Files crashed" reads as "your files are gone" to a small model; say it's an app
+        app = problem.get("subject") or "An app"
+        return f"The app called {app} crashed.\nWhat Opaline found: {crash_findings(problem['details'])}"
+    return f"{title}.\nIts log:\n{service_log(problem['details'])}"
 
 
 def notes(problem):
@@ -97,74 +153,43 @@ def notes(problem):
     }, False
 
 
-def opaline_version():
+class ModelUnavailable(Exception):
+    """The model couldn't answer; the message says why, for the card."""
+
+
+def ask_model(problem):
+    if not MODEL.exists():
+        raise ModelUnavailable("The built-in AI isn't on this computer.")
     try:
-        fields = dict(line.split("=", 1) for line in open("/etc/os-release").read().splitlines() if "=" in line)
-    except OSError:
-        return "unknown"
-    return " ".join(v.strip('"') for v in (fields.get("PRETTY_NAME", ""), fields.get("IMAGE_VERSION", "")) if v)
-
-
-class Unreachable(Exception):
-    """Claude couldn't answer; the message says why, for the card."""
-
-
-def ask_claude(problem, key):
-    try:
-        import anthropic
+        from llama_cpp import Llama
     except ImportError:
-        raise Unreachable("The Claude library isn't installed on this computer.")
+        raise ModelUnavailable("The built-in AI isn't installed on this computer.")
 
-    prompt = (
-        f"System: {opaline_version()}\n"
-        f"What the person saw: {problem['title']}. {problem['body']}\n\n"
-        f"<logs>\n{problem['details']}\n</logs>"
-    )
-    client = anthropic.Anthropic(api_key=key, timeout=90.0, max_retries=2)
+    messages = [{"role": "system", "content": SYSTEM}]
+    for asked, answered in EXAMPLES:
+        messages += [{"role": "user", "content": asked}, {"role": "assistant", "content": json.dumps(answered)}]
+    messages.append({"role": "user", "content": question(problem)})
+
     try:
-        reply = client.beta.messages.create(
-            model=MODEL,
-            max_tokens=16000,
-            system=SYSTEM,
-            messages=[{"role": "user", "content": prompt}],
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
-            # if a safety check declines, the API retries on a model that can answer
-            betas=["server-side-fallback-2026-07-01"],
-            extra_body={"fallbacks": "default"},
+        llm = Llama(model_path=str(MODEL), n_ctx=4096, n_threads=max(1, min(8, os.cpu_count() or 2)),
+                    verbose=False)
+        reply = llm.create_chat_completion(
+            messages=messages,
+            # the schema becomes a grammar, so the reply can only be JSON of this shape
+            response_format={"type": "json_object", "schema": SCHEMA},
+            temperature=0.2,
+            max_tokens=300,
         )
-    except anthropic.AuthenticationError:
-        raise Unreachable("Claude didn't accept the API key. Check it in Settings > Advanced.")
-    except anthropic.PermissionDeniedError:
-        raise Unreachable("That API key isn't allowed to use Claude.")
-    except anthropic.RateLimitError:
-        raise Unreachable("Claude has had too many requests from this key lately. Try again in a minute.")
-    except anthropic.APIStatusError as e:
-        # 500s and 529 (overloaded) are Claude's side; anything else is a real "no"
-        if e.status_code >= 500:
-            raise Unreachable(f"Claude is having a moment (error {e.status_code}). Try again shortly.")
-        raise Unreachable(f"Claude couldn't take this one (error {e.status_code}).")
-    except anthropic.APIConnectionError:
-        raise Unreachable("Couldn't reach Claude. Is this computer online?")
+        answer = json.loads(reply["choices"][0]["message"]["content"])
+    except MemoryError:
+        raise ModelUnavailable("There wasn't enough free memory to run the built-in AI.")
+    except (ValueError, KeyError, IndexError, RuntimeError) as e:
+        raise ModelUnavailable(f"The built-in AI tripped up ({type(e).__name__}).")
 
-    if reply.stop_reason == "refusal":
-        raise Unreachable("Claude wouldn't look at this one.")
-    if reply.stop_reason == "max_tokens":
-        raise Unreachable("Claude's answer got cut off.")
-    text = next((block.text for block in reply.content if block.type == "text"), "")
-    try:
-        answer = json.loads(text)
-    except ValueError:
-        raise Unreachable("Claude's answer came back garbled.")
-    answer["steps"] = [s for s in answer.get("steps", []) if s.strip()][:4]
-    return answer
-
-
-def read_key():
-    try:
-        key = KEY_FILE.read_text().strip()
-    except OSError:
-        return ""
-    return key if KEY_SHAPE.match(key) else ""
+    steps = [s.strip() for s in answer.get("steps", []) if isinstance(s, str) and s.strip()][:3]
+    if not answer.get("what", "").strip() or not steps:
+        raise ModelUnavailable("The built-in AI came back with an empty answer.")
+    return {"headline": answer.get("headline", "").strip(), "what": answer["what"].strip(), "steps": steps}
 
 
 def explain(problem_id):
@@ -179,20 +204,16 @@ def explain(problem_id):
     answer, complete = notes(problem)
     source, hint = "notes", ""
     if "answer" in problem:
-        answer, source = problem["answer"], "claude"
+        answer, source = problem["answer"], "ai"
     elif not complete:
-        key = read_key()
-        if not key:
-            hint = ADD_A_KEY
-        else:
-            try:
-                answer, source = ask_claude(problem, key), "claude"
-                problem["answer"] = answer
-                tmp = path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(problem, indent=2))
-                tmp.replace(path)
-            except Unreachable as e:
-                hint = f"{e} This is Opaline's general answer instead."
+        try:
+            answer, source = ask_model(problem), "ai"
+            problem["answer"] = answer
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(problem, indent=2))
+            tmp.replace(path)
+        except ModelUnavailable as e:
+            hint = f"{e} This is Opaline's general answer instead."
 
     return {
         "ok": True,
@@ -201,34 +222,13 @@ def explain(problem_id):
         "headline": answer.get("headline") or problem["title"],
         "what": answer.get("what", ""),
         "steps": answer.get("steps", []),
-        "command": answer.get("command", ""),
         "details": problem["details"],
         "hint": hint,
-        "needsKey": hint == ADD_A_KEY,
     }
 
 
-def set_key():
-    key = sys.stdin.readline().strip()
-    if not KEY_SHAPE.match(key):
-        sys.exit("explain: that doesn't look like a Claude API key (they start with sk-ant-)")
-    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = KEY_FILE.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(key + "\n")
-    os.chmod(tmp, 0o600)
-    tmp.replace(KEY_FILE)
-
-
 def main(args):
-    if args == ["--set-key"]:
-        set_key()
-    elif args == ["--forget-key"]:
-        KEY_FILE.unlink(missing_ok=True)
-    elif args == ["--has-key"]:
-        sys.exit(0 if read_key() else 1)
-    elif len(args) == 1 and not args[0].startswith("-"):
+    if len(args) == 1 and not args[0].startswith("-"):
         print(json.dumps(explain(args[0])))
     else:
         sys.exit(__doc__.split("\n\n")[1])

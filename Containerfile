@@ -21,6 +21,21 @@ RUN set -eu; \
       "9529eb888668b6a3c6dd75b6341a2fc5263fb6c9e788822e6117c29dd9e8b115  PlusJakartaSans-Italic-VF.ttf" \
       "995c7199cab65954f545996326755daee7b63cc6b42b06c13da1f9502ab08a99  OFL.txt" | sha256sum -c --quiet
 
+# --- the small AI behind the Explain button -----------------------------------
+# Qwen2.5 1.5B Instruct (Apache-2.0), quantized to about 1 GB, pinned to one
+# commit and checked like the fonts. It runs on the computer itself, so
+# explaining a problem needs no account and sends nothing anywhere. A stage of
+# its own so the download happens once and stays cached.
+FROM --platform=$BUILDPLATFORM registry.fedoraproject.org/fedora:45 AS model
+RUN set -eu; \
+    base=https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9; \
+    mkdir -p /model; cd /model; \
+    curl -fsSLo qwen2.5-1.5b-instruct-q4_k_m.gguf "$base/qwen2.5-1.5b-instruct-q4_k_m.gguf"; \
+    curl -fsSLo LICENSE "$base/LICENSE"; \
+    printf '%s\n' \
+      "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  qwen2.5-1.5b-instruct-q4_k_m.gguf" \
+      "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e  LICENSE" | sha256sum -c --quiet
+
 # --- art: everything visual is drawn from code at build time -----------------
 # These are plain image files, so on a cross-build this stage runs natively.
 FROM --platform=$BUILDPLATFORM registry.fedoraproject.org/fedora:45 AS art
@@ -70,14 +85,15 @@ RUN dnf -y install --setopt=install_weak_deps=False \
 # clipboard history, typing emoji, Night Light, printers that just show up,
 # USB sticks and phones formatted somewhere else, and the dialog Hyprland
 # shows when an app stops responding (it nags on startup without it), and
-# the Claude library the Explain button on problem notices talks through.
+# llama.cpp, which runs the small AI behind the Explain button on problem notices.
 RUN dnf -y install --setopt=install_weak_deps=False \
-        cliphist wtype hyprsunset unicode-emoji hyprland-guiutils fastfetch python3-anthropic \
+        cliphist wtype hyprsunset unicode-emoji hyprland-guiutils fastfetch python3-llama-cpp-python \
         cups cups-filters ipp-usb avahi nss-mdns \
         gvfs-mtp exfatprogs ntfs-3g \
  && dnf clean all
 
 COPY --from=fonts /fonts/ /usr/share/fonts/plus-jakarta-sans/
+COPY --from=model /model/ /usr/share/opaline/models/
 RUN fc-cache -f /usr/share/fonts/plus-jakarta-sans
 
 # Flathub, so the store has more than what Fedora packages
