@@ -21,10 +21,13 @@ Singleton {
     }
 
     readonly property date date: tick.date
-    // "8:41" or "20:41"
+    // "8:41" or "20:41". Qt only counts "h" in twelves when "AP" is in the
+    // same format, and the AM/PM is shown on its own, so do the 12 by hand.
     readonly property string time: {
         root.zoneStamp;
-        return Qt.formatDateTime(tick.date, Prefs.clock24h ? "HH:mm" : "h:mm");
+        if (Prefs.clock24h)
+            return Qt.formatDateTime(tick.date, "HH:mm");
+        return (tick.date.getHours() % 12 || 12) + Qt.formatDateTime(tick.date, ":mm");
     }
     // "PM", or nothing on a 24-hour clock
     readonly property string ampm: {
