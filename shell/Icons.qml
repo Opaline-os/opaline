@@ -198,4 +198,35 @@ Singleton {
     readonly property var arrowUp: ({
             stroke: "M12 20V5M6 11l6-6 6 6"
         })
+    readonly property var play: ({
+            fill: "M8 5.6v12.8a1.1 1.1 0 0 0 1.7 .93l10-6.4a1.1 1.1 0 0 0 0-1.86l-10-6.4A1.1 1.1 0 0 0 8 5.6z"
+        })
+    readonly property var pause: ({
+            fill: "M7.5 5h2.6a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H7.5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM13.9 5h2.6a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2.6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"
+        })
+    readonly property var next: ({
+            fill: "M5.5 6.4v11.2a.9.9 0 0 0 1.4.74l8.1-5.6a.9.9 0 0 0 0-1.48L6.9 5.66a.9.9 0 0 0-1.4.74zM16.5 5.5h1.4a.6.6 0 0 1 .6.6v11.8a.6.6 0 0 1-.6.6h-1.4a.6.6 0 0 1-.6-.6V6.1a.6.6 0 0 1 .6-.6z"
+        })
+    readonly property var prev: ({
+            fill: "M18.5 6.4v11.2a.9.9 0 0 1-1.4.74l-8.1-5.6a.9.9 0 0 1 0-1.48l8.1-5.6a.9.9 0 0 1 1.4.74zM7.5 5.5H6.1a.6.6 0 0 0-.6.6v11.8a.6.6 0 0 0 .6.6h1.4a.6.6 0 0 0 .6-.6V6.1a.6.6 0 0 0-.6-.6z"
+        })
+    readonly property var shuffle: ({
+            stroke: "M3 7h3c2 0 3.1.9 4.2 2.6l3.6 4.8c1.1 1.7 2.2 2.6 4.2 2.6h3M3 17h3c1.5 0 2.5-.5 3.4-1.5M14.6 8.5c.9-1 1.9-1.5 3.4-1.5h3M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5"
+        })
+    readonly property var repeat: ({
+            stroke: "M4 11.5V10a3 3 0 0 1 3-3h13M17 4l3 3-3 3M20 12.5V14a3 3 0 0 1-3 3H4M7 20l-3-3 3-3"
+        })
+    readonly property var repeatOne: ({
+            stroke: "M4 11.5V10a3 3 0 0 1 3-3h13M17 4l3 3-3 3M20 12.5V14a3 3 0 0 1-3 3H4M7 20l-3-3 3-3M11.2 10.6l1.3-.9v4.6"
+        })
+    readonly property var albums: ({
+            stroke: "M5 4h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM14 4h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 13h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM14 13h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"
+        })
+    readonly property var songs: ({
+            stroke: "M9 6h11M9 12h11M9 18h11",
+            fill: "M3.6 6a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0M3.6 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0M3.6 18a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0"
+        })
+    readonly property var folder: ({
+            stroke: "M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"
+        })
 }

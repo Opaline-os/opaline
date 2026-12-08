@@ -91,7 +91,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         pipewire wireplumber pipewire-pulseaudio pipewire-utils \
         NetworkManager-wifi bluez upower brightnessctl playerctl \
         mesa-dri-drivers mesa-vulkan-drivers \
-        nautilus gnome-calculator loupe gnome-music geary ptyxis firefox \
+        nautilus gnome-calculator loupe geary ptyxis firefox \
         gnome-software gnome-software-rpm-ostree flatpak \
         adw-gtk3-theme adwaita-icon-theme adwaita-sans-fonts adwaita-mono-fonts google-noto-color-emoji-fonts \
         gnome-keyring libnotify xdg-user-dirs wl-clipboard jq egl-utils dbus-tools dconf glib2 desktop-file-utils gtk-update-icon-cache fontconfig \
@@ -122,9 +122,12 @@ RUN dnf -y install --setopt=install_weak_deps=False hostapd dnsmasq dhcpcd bluez
 # clipboard history, typing emoji, Night Light, printers that just show up,
 # USB sticks and phones formatted somewhere else, and the dialog Hyprland
 # shows when an app stops responding (it nags on startup without it), and
-# llama.cpp, which runs the small AI behind the Explain button on problem notices.
+# llama.cpp, which runs the small AI behind the Explain button on problem notices,
+# and what the Music app's engine plays through: GStreamer with the common
+# codecs (FLAC, Ogg, Opus, MP3, WAV), straight into PipeWire.
 RUN dnf -y install --setopt=install_weak_deps=False \
         cliphist wtype hyprsunset unicode-emoji hyprland-guiutils fastfetch python3-llama-cpp-python \
+        python3-gobject python3-dbus gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good pipewire-gstreamer gdk-pixbuf2 \
         cups cups-filters ipp-usb avahi nss-mdns \
         gvfs-mtp exfatprogs ntfs-3g \
  && dnf clean all
@@ -156,6 +159,7 @@ RUN set -eu; \
     printf 'VARIANT="Opaline"\nVARIANT_ID=opaline\nLOGO=opaline-logo\n' >> /usr/lib/os-release; \
     dconf update; \
     gtk-update-icon-cache -qf /usr/share/icons/Opaline; \
+    update-desktop-database -q /usr/share/applications; \
     glib-compile-schemas /usr/share/glib-2.0/schemas; \
     if [ -n "$AUTOLOGIN_USER" ]; then \
         printf '\n# test build: log straight in\n[initial_session]\ncommand = "systemd-cat --identifier=opaline-session opaline-session"\nuser = "%s"\n' "$AUTOLOGIN_USER" >> /etc/greetd/config.toml; \

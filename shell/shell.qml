@@ -49,6 +49,7 @@ ShellRoot {
     SettingsPanel {}
     SettingsWindow {}
     WeatherWindow {}
+    MusicWindow {}
     Switcher {}
     ClipboardPicker {}
     EmojiPicker {}
@@ -97,6 +98,22 @@ ShellRoot {
         }
         function sky(name: string): void {
             Weather.preview = name;
+        }
+    }
+    // `qs ipc call music open ~/song.flac` plays a file from anywhere;
+    // `open ""` just shows the window
+    IpcHandler {
+        target: "music"
+        function open(path: string): void {
+            ShellState.musicOpen = true;
+            if (path)
+                Music.openFile(path);
+        }
+        function close(): void {
+            ShellState.musicOpen = false;
+        }
+        function toggle(): void {
+            Music.toggle();
         }
     }
     IpcHandler {

@@ -1,0 +1,771 @@
+#!/usr/bin/python3
+"""Opaline's music engine: the part of the Music app that plays things.
+
+The shell starts it the first time Music opens and talks to it over
+stdin/stdout, one JSON object per line:
+
+  in:   {"cmd": "play", "queue": [ids], "index": 0}   toggle  pause  next
+        prev  {"cmd": "seek", "to": seconds}  {"cmd": "volume", "to": 0-1}
+        {"cmd": "shuffle", "on": true}  {"cmd": "repeat", "mode": off|all|one}
+        rescan
+  out:  {"type": "library", "tracks": [...], "scanning": bool}
+        {"type": "state", ...}  {"type": "raise"}  {"type": "error", "text": ...}
+
+It also shows up over MPRIS as "Music", so media keys, the dock's now
+playing pill and anything else that speaks MPRIS can see and drive it. It
+quits when the shell goes away (stdin closes).
+
+Tags and covers come from GStreamer and are cached in
+~/.cache/opaline/music, so only new or changed files are read again.
+"""
+
+import hashlib
+import json
+import os
+import random
+import sys
+import threading
+import urllib.parse
+
+import gi
+
+gi.require_version("Gst", "1.0")
+gi.require_version("GstPbutils", "1.0")
+from gi.repository import GLib, Gst, GstPbutils  # noqa: E402
+
+try:
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf  # noqa: E402
+except (ValueError, ImportError):
+    GdkPixbuf = None
+
+import dbus  # noqa: E402
+import dbus.service  # noqa: E402
+from dbus.mainloop.glib import DBusGMainLoop  # noqa: E402
+
+AUDIO = {".mp3", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".wma", ".aiff", ".aif"}
+COVER_NAMES = ("cover", "folder", "front", "album", "albumart")
+CACHE = os.path.join(GLib.get_user_cache_dir(), "opaline", "music")
+COVERS = os.path.join(CACHE, "covers")
+LIBRARY_CACHE = os.path.join(CACHE, "library.json")
+# bump when what's stored per track changes, so old caches get re-read
+CACHE_VERSION = 2
+
+
+def send(obj):
+    try:
+        sys.stdout.write(json.dumps(obj, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        os._exit(0)
+
+
+def music_dir():
+    return GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) or os.path.expanduser("~/Music")
+
+
+def track_id(path):
+    return hashlib.sha1(path.encode()).hexdigest()[:16]
+
+
+# --- reading tags and covers --------------------------------------------------
+
+
+def tag(tags, name):
+    ok, value = tags.get_string(name)
+    return value.strip() if ok and value else ""
+
+
+def tag_uint(tags, name):
+    ok, value = tags.get_uint(name)
+    return value if ok else 0
+
+
+def tag_year(tags):
+    ok, dt = tags.get_date_time(Gst.TAG_DATE_TIME)
+    if ok and dt and dt.has_year():
+        return dt.get_year()
+    ok, date = tags.get_date(Gst.TAG_DATE)
+    if ok and date and date.valid():
+        return date.get_year()
+    return 0
+
+
+def tint_of(path):
+    """A color from the cover, for the player to glow with. Averages a tiny
+    copy of it, leaning towards the colorful pixels over the grey ones."""
+    if not GdkPixbuf:
+        return ""
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 12, 12, False)
+    except GLib.Error:
+        return ""
+    data, stride, n = pb.get_pixels(), pb.get_rowstride(), pb.get_n_channels()
+    r = g = b = w = 0.0
+    for y in range(pb.get_height()):
+        for x in range(pb.get_width()):
+            i = y * stride + x * n
+            pr, pg, pb_ = data[i], data[i + 1], data[i + 2]
+            sat = (max(pr, pg, pb_) - min(pr, pg, pb_)) / 255
+            weight = 0.15 + sat
+            r, g, b, w = r + pr * weight, g + pg * weight, b + pb_ * weight, w + weight
+    return "#%02x%02x%02x" % (int(r / w), int(g / w), int(b / w)) if w else ""
+
+
+def save_embedded_cover(tags, key):
+    for name in (Gst.TAG_IMAGE, Gst.TAG_PREVIEW_IMAGE):
+        ok, sample = tags.get_sample(name)
+        if not ok or not sample:
+            continue
+        caps = sample.get_caps()
+        kind = caps.get_structure(0).get_name() if caps and caps.get_size() else ""
+        ext = ".png" if kind == "image/png" else ".jpg"
+        buf = sample.get_buffer()
+        ok, info = buf.map(Gst.MapFlags.READ)
+        if not ok:
+            continue
+        try:
+            data = bytes(info.data)
+        finally:
+            buf.unmap(info)
+        if len(data) < 64:
+            continue
+        path = os.path.join(COVERS, key + ext)
+        if not os.path.exists(path):
+            with open(path + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(path + ".tmp", path)
+        return path
+    return ""
+
+
+def folder_cover(folder):
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return ""
+    for name in sorted(names):
+        stem, ext = os.path.splitext(name.lower())
+        if stem in COVER_NAMES and ext in (".jpg", ".jpeg", ".png", ".webp"):
+            return os.path.join(folder, name)
+    return ""
+
+
+def tidy_title(path):
+    # "03 - Harbor Lights.flac" -> "Harbor Lights"
+    stem = os.path.splitext(os.path.basename(path))[0]
+    parts = stem.split(" ", 1)
+    if len(parts) == 2 and parts[0].rstrip(".-_").isdigit():
+        stem = parts[1].lstrip(" -._")
+    return stem.replace("_", " ").strip() or "Untitled"
+
+
+def stream_tags(info):
+    # tags live on the streams (the container has the cover, the audio has
+    # the title), so merge them all into one list
+    if not info:
+        return None
+    merged = None
+    for stream in info.get_stream_list():
+        tags = stream.get_tags()
+        if tags:
+            merged = tags if merged is None else merged.merge(tags, Gst.TagMergeMode.KEEP)
+    return merged
+
+
+def read_track(discoverer, path, covers_done):
+    info = None
+    try:
+        info = discoverer.discover_uri(Gst.filename_to_uri(path))
+    except GLib.Error:
+        pass
+    tags = stream_tags(info)
+    folder = os.path.dirname(path)
+    title = artist = album = album_artist = ""
+    number = disc = year = 0
+    if tags:
+        title = tag(tags, Gst.TAG_TITLE)
+        artist = tag(tags, Gst.TAG_ARTIST)
+        album = tag(tags, Gst.TAG_ALBUM)
+        album_artist = tag(tags, Gst.TAG_ALBUM_ARTIST)
+        number = tag_uint(tags, Gst.TAG_TRACK_NUMBER)
+        disc = tag_uint(tags, Gst.TAG_ALBUM_VOLUME_NUMBER)
+        year = tag_year(tags)
+    artist = artist or album_artist or "Unknown artist"
+    album = album or os.path.basename(folder) or "Unknown album"
+    album_artist = album_artist or artist
+    album_key = hashlib.sha1((album_artist + "\0" + album).lower().encode()).hexdigest()[:16]
+
+    # one cover per album: a picture in the folder wins, then one in the file
+    if album_key not in covers_done:
+        art = folder_cover(folder) or (save_embedded_cover(tags, album_key) if tags else "")
+        covers_done[album_key] = (art, tint_of(art) if art else "")
+    art, tint = covers_done[album_key]
+
+    duration = info.get_duration() / Gst.SECOND if info and info.get_duration() != Gst.CLOCK_TIME_NONE else 0
+    st = os.stat(path)
+    return {
+        "id": track_id(path),
+        "path": path,
+        "title": title or tidy_title(path),
+        "artist": artist,
+        "album": album,
+        "albumArtist": album_artist,
+        "albumKey": album_key,
+        "number": number,
+        "disc": disc,
+        "year": year,
+        "duration": round(duration, 2),
+        "art": art,
+        "tint": tint,
+        "added": int(st.st_mtime),
+        "mtime": st.st_mtime,
+        "size": st.st_size,
+    }
+
+
+class Library:
+    """The tracks in the Music folder, from the cache first and then from a
+    scan in the background that only reads what's new or changed."""
+
+    def __init__(self, on_change):
+        self.on_change = on_change
+        self.tracks = {}
+        # songs opened from elsewhere (Files), playable but not in the library
+        self.extra = {}
+        self.scanning = False
+        self.load_cache()
+
+    def get(self, tid):
+        return self.tracks.get(tid) or self.extra.get(tid)
+
+    def outside(self, path):
+        """Read a file that isn't in the Music folder, for playing once."""
+        t = read_track(GstPbutils.Discoverer.new(5 * Gst.SECOND), path, {})
+        self.extra[t["id"]] = t
+        return t
+
+    def load_cache(self):
+        try:
+            with open(LIBRARY_CACHE) as f:
+                data = json.load(f)
+            if data.get("version") == CACHE_VERSION:
+                self.tracks = {t["id"]: t for t in data.get("tracks", [])}
+        except (OSError, ValueError):
+            self.tracks = {}
+
+    def save_cache(self):
+        os.makedirs(CACHE, exist_ok=True)
+        tmp = LIBRARY_CACHE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"version": CACHE_VERSION, "tracks": list(self.tracks.values())}, f)
+        os.replace(tmp, LIBRARY_CACHE)
+
+    def scan(self):
+        if self.scanning:
+            return
+        self.scanning = True
+        self.on_change()
+        threading.Thread(target=self._scan, daemon=True).start()
+
+    def _scan(self):
+        os.makedirs(COVERS, exist_ok=True)
+        root = music_dir()
+        found = []
+        for folder, dirs, files in os.walk(root, followlinks=True):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in files:
+                if os.path.splitext(name)[1].lower() in AUDIO and not name.startswith("."):
+                    found.append(os.path.join(folder, name))
+
+        old = dict(self.tracks)
+        fresh = {}
+        discoverer = None
+        covers_done = {}
+        # covers already known, so a changed file doesn't re-extract its album's art
+        for t in old.values():
+            if t.get("art") and os.path.exists(t["art"]):
+                covers_done.setdefault(t["albumKey"], (t["art"], t.get("tint", "")))
+        changed = False
+        for i, path in enumerate(found):
+            tid = track_id(path)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            known = old.get(tid)
+            if known and known.get("mtime") == st.st_mtime and known.get("size") == st.st_size:
+                fresh[tid] = known
+                continue
+            if discoverer is None:
+                discoverer = GstPbutils.Discoverer.new(5 * Gst.SECOND)
+            fresh[tid] = read_track(discoverer, path, covers_done)
+            changed = True
+            # show big first scans filling in, rather than nothing for a minute
+            if i % 40 == 39:
+                GLib.idle_add(self._publish, dict(fresh), False, False)
+        if set(fresh) != set(old):
+            changed = True
+        GLib.idle_add(self._publish, fresh, True, changed)
+
+    def _publish(self, tracks, done, changed):
+        self.tracks = tracks
+        if done:
+            self.scanning = False
+            if changed:
+                try:
+                    self.save_cache()
+                except OSError as e:
+                    print(f"music: couldn't save the library cache: {e}", file=sys.stderr)
+        self.on_change()
+        return False
+
+    def ordered(self):
+        # albums by artist, then each album in track order
+        return sorted(self.tracks.values(), key=lambda t: (t["albumArtist"].lower(), t["album"].lower(), t["disc"], t["number"], t["title"].lower()))
+
+
+# --- playing ------------------------------------------------------------------
+
+
+class Player:
+    def __init__(self, library):
+        self.library = library
+        self.queue = []  # track ids, in the order they were given
+        self.order = []  # positions in queue, shuffled or not
+        self.at = -1  # position in order
+        self.pending = None  # the next one, queued up gaplessly
+        self.shuffle = False
+        self.repeat = "off"
+        self.volume = 0.8
+        self.playing = False
+        self.mpris = None
+
+        self.bin = Gst.ElementFactory.make("playbin3", "player") or Gst.ElementFactory.make("playbin", "player")
+        if not self.bin:
+            raise SystemExit("music: GStreamer's playbin is missing (gstreamer1-plugins-base)")
+        fake = Gst.ElementFactory.make("fakesink", None)
+        if fake:
+            self.bin.set_property("video-sink", fake)
+        self.bin.set_property("volume", self.volume ** 3)
+        self.bin.connect("about-to-finish", self.about_to_finish)
+        bus = self.bin.get_bus()
+        bus.add_signal_watch()
+        bus.connect("message", self.on_message)
+        GLib.timeout_add(500, self.tick)
+
+    # what's playing
+    def current(self):
+        if 0 <= self.at < len(self.order):
+            return self.library.get(self.queue[self.order[self.at]])
+        return None
+
+    def position(self):
+        ok, pos = self.bin.query_position(Gst.Format.TIME)
+        return pos / Gst.SECOND if ok and pos >= 0 else 0.0
+
+    def duration(self):
+        ok, dur = self.bin.query_duration(Gst.Format.TIME)
+        if ok and dur > 0:
+            return dur / Gst.SECOND
+        t = self.current()
+        return t["duration"] if t else 0.0
+
+    def state(self):
+        t = self.current()
+        return {
+            "type": "state",
+            "playing": self.playing,
+            "track": t["id"] if t else "",
+            "position": round(self.position(), 2),
+            "duration": round(self.duration(), 2),
+            "volume": self.volume,
+            "shuffle": self.shuffle,
+            "repeat": self.repeat,
+            "queue": [self.queue[i] for i in self.order],
+            "at": self.at,
+        }
+
+    def publish(self):
+        send(self.state())
+        if self.mpris:
+            self.mpris.changed()
+
+    def tick(self):
+        if self.playing:
+            send({"type": "position", "position": round(self.position(), 2), "duration": round(self.duration(), 2)})
+        return True
+
+    # moving around
+    def make_order(self, keep=None):
+        self.order = list(range(len(self.queue)))
+        if self.shuffle:
+            random.shuffle(self.order)
+            if keep is not None and keep in self.order:
+                self.order.remove(keep)
+                self.order.insert(0, keep)
+
+    def load(self, at, play=True):
+        self.at = at
+        self.pending = None
+        t = self.current()
+        if not t:
+            self.stop()
+            return
+        self.bin.set_state(Gst.State.READY)
+        self.bin.set_property("uri", Gst.filename_to_uri(t["path"]))
+        self.bin.set_state(Gst.State.PLAYING if play else Gst.State.PAUSED)
+        self.playing = play
+        self.publish()
+
+    def following(self):
+        if not self.order:
+            return None
+        if self.repeat == "one":
+            return self.at
+        if self.at + 1 < len(self.order):
+            return self.at + 1
+        return 0 if self.repeat == "all" else None
+
+    def play(self, queue, index):
+        known = [tid for tid in queue if self.library.get(tid)]
+        if not known:
+            return
+        start = queue[index] if 0 <= index < len(queue) else known[0]
+        self.queue = known
+        first = self.queue.index(start) if start in self.queue else 0
+        self.make_order(keep=first)
+        self.load(self.order.index(first))
+
+    def open(self, path):
+        """Play a file someone opened: with the rest of its album if it's in
+        the library, or on its own if it isn't."""
+        path = os.path.realpath(path)
+        if not os.path.isfile(path):
+            send({"type": "error", "text": f"There's no file at {path}"})
+            return
+        tid = track_id(path)
+        t = self.library.tracks.get(tid)
+        if t:
+            album = [x["id"] for x in self.library.ordered() if x["albumKey"] == t["albumKey"]]
+            self.play(album, album.index(tid))
+            return
+        t = self.library.outside(path)
+        send({"type": "track", "track": t})
+        self.play([tid], 0)
+
+    def toggle(self):
+        if self.at < 0:
+            if self.library.tracks:
+                self.play([t["id"] for t in self.library.ordered()], 0)
+            return
+        self.set_playing(not self.playing)
+
+    def set_playing(self, on):
+        if self.at < 0:
+            return
+        self.bin.set_state(Gst.State.PLAYING if on else Gst.State.PAUSED)
+        self.playing = on
+        self.publish()
+
+    def stop(self):
+        self.bin.set_state(Gst.State.READY)
+        self.playing = False
+        self.publish()
+
+    def next(self):
+        # skipping always moves on, even with one song on repeat
+        if self.order:
+            self.load(self.at + 1 if self.at + 1 < len(self.order) else 0, play=True)
+
+    def prev(self):
+        # a few seconds in, "previous" means "from the top"
+        if self.position() > 3 or self.at <= 0:
+            self.seek(0)
+        else:
+            self.load(self.at - 1, play=True)
+
+    def seek(self, seconds):
+        seconds = max(0.0, min(seconds, max(0.0, self.duration() - 0.2)))
+        self.bin.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, int(seconds * Gst.SECOND))
+        if self.mpris:
+            self.mpris.Seeked(dbus.Int64(int(seconds * 1e6)))
+        GLib.timeout_add(80, lambda: self.publish() and False)
+
+    def set_volume(self, v):
+        self.volume = max(0.0, min(1.0, float(v)))
+        # people hear loudness, not amplitude: a cubic curve feels even
+        self.bin.set_property("volume", self.volume ** 3)
+        self.publish()
+
+    def set_shuffle(self, on):
+        current = self.order[self.at] if 0 <= self.at < len(self.order) else None
+        self.shuffle = bool(on)
+        self.make_order(keep=current)
+        self.at = self.order.index(current) if current is not None else -1
+        self.publish()
+
+    def set_repeat(self, mode):
+        if mode in ("off", "all", "one"):
+            self.repeat = mode
+            self.publish()
+
+    # GStreamer
+    def about_to_finish(self, _bin):
+        # runs on a streaming thread: queue the next file for a gapless change
+        nxt = self.following()
+        if nxt is None:
+            return
+        t = self.library.get(self.queue[self.order[nxt]])
+        if t:
+            self.pending = nxt
+            self.bin.set_property("uri", Gst.filename_to_uri(t["path"]))
+
+    def on_message(self, _bus, msg):
+        kind = msg.type
+        if kind == Gst.MessageType.STREAM_START:
+            if self.pending is not None:
+                self.at, self.pending = self.pending, None
+                self.publish()
+        elif kind == Gst.MessageType.EOS:
+            self.playing = False
+            self.bin.set_state(Gst.State.READY)
+            self.at = 0 if self.order else -1
+            self.pending = None
+            self.publish()
+        elif kind == Gst.MessageType.ERROR:
+            err, _debug = msg.parse_error()
+            t = self.current()
+            name = t["title"] if t else "that song"
+            send({"type": "error", "text": f"Couldn't play {name}: {err.message}"})
+            # skip it rather than stopping the whole queue
+            nxt = self.following()
+            if nxt is not None and nxt != self.at:
+                self.load(nxt)
+            else:
+                self.stop()
+
+
+# --- MPRIS --------------------------------------------------------------------
+
+ROOT = "org.mpris.MediaPlayer2"
+PLAYER = "org.mpris.MediaPlayer2.Player"
+PROPS = "org.freedesktop.DBus.Properties"
+
+
+class Mpris(dbus.service.Object):
+    def __init__(self, player):
+        self.player = player
+        bus = dbus.SessionBus()
+        self.name = dbus.service.BusName("org.mpris.MediaPlayer2.opaline_music", bus)
+        super().__init__(self.name, "/org/mpris/MediaPlayer2")
+        self.last = {}
+
+    def metadata(self):
+        t = self.player.current()
+        if not t:
+            return dbus.Dictionary({"mpris:trackid": dbus.ObjectPath("/org/mpris/MediaPlayer2/TrackList/NoTrack")}, signature="sv")
+        md = {
+            "mpris:trackid": dbus.ObjectPath("/org/opaline/music/track/" + t["id"]),
+            "mpris:length": dbus.Int64(int(self.player.duration() * 1e6)),
+            "xesam:title": t["title"],
+            "xesam:artist": dbus.Array([t["artist"]], signature="s"),
+            "xesam:album": t["album"],
+            "xesam:albumArtist": dbus.Array([t["albumArtist"]], signature="s"),
+            "xesam:url": Gst.filename_to_uri(t["path"]),
+        }
+        if t.get("number"):
+            md["xesam:trackNumber"] = dbus.Int32(t["number"])
+        if t.get("art"):
+            md["mpris:artUrl"] = "file://" + urllib.parse.quote(t["art"])
+        return dbus.Dictionary(md, signature="sv")
+
+    def player_props(self):
+        p = self.player
+        return {
+            "PlaybackStatus": "Playing" if p.playing else ("Paused" if p.at >= 0 else "Stopped"),
+            "LoopStatus": {"off": "None", "all": "Playlist", "one": "Track"}[p.repeat],
+            "Rate": dbus.Double(1.0),
+            "Shuffle": dbus.Boolean(p.shuffle),
+            "Metadata": self.metadata(),
+            "Volume": dbus.Double(p.volume),
+            "Position": dbus.Int64(int(p.position() * 1e6)),
+            "MinimumRate": dbus.Double(1.0),
+            "MaximumRate": dbus.Double(1.0),
+            "CanGoNext": dbus.Boolean(bool(p.order)),
+            "CanGoPrevious": dbus.Boolean(bool(p.order)),
+            "CanPlay": dbus.Boolean(bool(p.library.tracks)),
+            "CanPause": dbus.Boolean(p.at >= 0),
+            "CanSeek": dbus.Boolean(p.at >= 0),
+            "CanControl": dbus.Boolean(True),
+        }
+
+    def root_props(self):
+        return {
+            "CanQuit": dbus.Boolean(False),
+            "CanRaise": dbus.Boolean(True),
+            "HasTrackList": dbus.Boolean(False),
+            "Identity": "Music",
+            "DesktopEntry": "opaline-music",
+            "SupportedUriSchemes": dbus.Array(["file"], signature="s"),
+            "SupportedMimeTypes": dbus.Array(["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav", "audio/mp4"], signature="s"),
+        }
+
+    def changed(self):
+        now = self.player_props()
+        now.pop("Position")
+        diff = {k: v for k, v in now.items() if self.last.get(k) != v}
+        self.last = now
+        if diff:
+            self.PropertiesChanged(PLAYER, diff, [])
+
+    @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
+    def Get(self, interface, prop):
+        return self.GetAll(interface)[prop]
+
+    @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        if interface == PLAYER:
+            return self.player_props()
+        if interface == ROOT:
+            return self.root_props()
+        return {}
+
+    @dbus.service.method(PROPS, in_signature="ssv")
+    def Set(self, interface, prop, value):
+        if prop == "Volume":
+            self.player.set_volume(float(value))
+        elif prop == "Shuffle":
+            self.player.set_shuffle(bool(value))
+        elif prop == "LoopStatus":
+            self.player.set_repeat({"None": "off", "Playlist": "all", "Track": "one"}.get(str(value), "off"))
+
+    @dbus.service.signal(PROPS, signature="sa{sv}as")
+    def PropertiesChanged(self, interface, changed, invalidated):
+        pass
+
+    @dbus.service.signal(PLAYER, signature="x")
+    def Seeked(self, position):
+        pass
+
+    @dbus.service.method(ROOT)
+    def Raise(self):
+        send({"type": "raise"})
+
+    @dbus.service.method(ROOT)
+    def Quit(self):
+        pass
+
+    @dbus.service.method(PLAYER)
+    def Next(self):
+        self.player.next()
+
+    @dbus.service.method(PLAYER)
+    def Previous(self):
+        self.player.prev()
+
+    @dbus.service.method(PLAYER)
+    def Pause(self):
+        self.player.set_playing(False)
+
+    @dbus.service.method(PLAYER)
+    def PlayPause(self):
+        self.player.toggle()
+
+    @dbus.service.method(PLAYER)
+    def Stop(self):
+        self.player.stop()
+
+    @dbus.service.method(PLAYER)
+    def Play(self):
+        if self.player.at < 0:
+            self.player.toggle()
+        else:
+            self.player.set_playing(True)
+
+    @dbus.service.method(PLAYER, in_signature="x")
+    def Seek(self, offset):
+        self.player.seek(self.player.position() + offset / 1e6)
+
+    @dbus.service.method(PLAYER, in_signature="ox")
+    def SetPosition(self, track, position):
+        t = self.player.current()
+        if t and str(track).endswith(t["id"]):
+            self.player.seek(position / 1e6)
+
+    @dbus.service.method(PLAYER, in_signature="s")
+    def OpenUri(self, uri):
+        path = Gst.uri_get_location(uri) if uri.startswith("file:") else None
+        if path:
+            self.player.open(path)
+
+
+# --- wiring -------------------------------------------------------------------
+
+
+def main():
+    DBusGMainLoop(set_as_default=True)
+    Gst.init(None)
+    loop = GLib.MainLoop()
+
+    library = None
+    player = None
+
+    def library_changed():
+        send({"type": "library", "tracks": library.ordered(), "scanning": library.scanning, "folder": music_dir()})
+
+    library = Library(library_changed)
+    player = Player(library)
+    try:
+        player.mpris = Mpris(player)
+    except dbus.exceptions.DBusException as e:
+        print(f"music: no MPRIS, so media keys won't reach it: {e}", file=sys.stderr)
+
+    commands = {
+        "play": lambda c: player.play(c.get("queue", []), int(c.get("index", 0))),
+        "toggle": lambda c: player.toggle(),
+        "pause": lambda c: player.set_playing(False),
+        "resume": lambda c: player.set_playing(True),
+        "next": lambda c: player.next(),
+        "prev": lambda c: player.prev(),
+        "seek": lambda c: player.seek(float(c.get("to", 0))),
+        "volume": lambda c: player.set_volume(c.get("to", 0.8)),
+        "shuffle": lambda c: player.set_shuffle(c.get("on", False)),
+        "repeat": lambda c: player.set_repeat(c.get("mode", "off")),
+        "rescan": lambda c: library.scan(),
+        "open": lambda c: player.open(c["path"]),
+        "state": lambda c: player.publish(),
+    }
+
+    def on_input(channel, condition):
+        if condition & (GLib.IO_HUP | GLib.IO_ERR):
+            loop.quit()
+            return False
+        status, line, _len, _term = channel.read_line()
+        if status == GLib.IOStatus.EOF:
+            loop.quit()
+            return False
+        line = (line or "").strip()
+        if not line:
+            return True
+        try:
+            cmd = json.loads(line)
+            commands[cmd["cmd"]](cmd)
+        except (ValueError, KeyError, TypeError) as e:
+            send({"type": "error", "text": f"music: didn't understand {line[:80]!r} ({e})"})
+        return True
+
+    channel = GLib.IOChannel.unix_new(sys.stdin.fileno())
+    GLib.io_add_watch(channel, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, on_input)
+
+    library_changed()
+    player.publish()
+    library.scan()
+    try:
+        loop.run()
+    finally:
+        player.bin.set_state(Gst.State.NULL)
+
+
+if __name__ == "__main__":
+    main()

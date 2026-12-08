@@ -16,14 +16,16 @@ Singleton {
             "org.gnome.Geary": "Mail",
             "org.gnome.Ptyxis": "Terminal",
             "opaline-settings": "Settings",
-            "opaline-weather": "Weather"
+            "opaline-weather": "Weather",
+            "opaline-music": "Music"
         })
 
     // Opaline's own apps are windows of the shell, which all call themselves
     // org.quickshell; their titles tell them apart
     readonly property var shellWindows: ({
             "Settings": "opaline-settings",
-            "Weather": "opaline-weather"
+            "Weather": "opaline-weather",
+            "Music": "opaline-music"
         })
 
     // The app list loads after the shell starts. Reading it here makes
@@ -116,6 +118,10 @@ Singleton {
         }
         if (id === "opaline-weather") {
             ShellState.weatherOpen = true;
+            return;
+        }
+        if (id === "opaline-music") {
+            ShellState.musicOpen = true;
             return;
         }
         const entry = root.entryFor(id);

@@ -128,7 +128,7 @@ Singleton {
             property string weatherCity: ""
             property string weatherUnits: "auto"
             property bool errorHelp: true
-            property var pinned: ["org.gnome.Nautilus", "org.gnome.Music", "org.gnome.Calculator", "org.gnome.Loupe", "org.mozilla.firefox", "org.gnome.Geary", "org.gnome.Software", "org.gnome.Ptyxis", "opaline-settings"]
+            property var pinned: ["org.gnome.Nautilus", "opaline-music", "org.gnome.Calculator", "org.gnome.Loupe", "org.mozilla.firefox", "org.gnome.Geary", "org.gnome.Software", "org.gnome.Ptyxis", "opaline-settings"]
         }
     }
 
@@ -169,4 +169,9 @@ Singleton {
     onRepeatRateChanged: applyLater.restart()
     onKeyboardLayoutChanged: applyLater.restart()
     Component.onCompleted: applyLater.restart()
+
+    // GNOME Music isn't in the image any more; a dock that still has it
+    // pinned gets ours in the same spot
+    onPinnedChanged: if (pinned && pinned.includes("org.gnome.Music"))
+        pinned = pinned.map(id => id === "org.gnome.Music" ? "opaline-music" : id)
 }

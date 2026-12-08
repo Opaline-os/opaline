@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+Comment=Everything in your Music folder, and a player that keeps going
+Exec=qs -p /usr/share/opaline/shell ipc call music open %f
+Icon=opaline-music
+Categories=Audio;AudioVideo;Player;
+Keywords=songs;albums;artists;play;mp3;flac;
+MimeType=audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/mp4;audio/x-m4a;audio/aac;audio/wav;audio/x-wav;
