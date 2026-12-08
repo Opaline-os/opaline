@@ -22,20 +22,20 @@ Item {
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            strokeColor: root.icon.stroke ? root.color : "transparent"
+            strokeColor: root.icon && root.icon.stroke ? root.color : "transparent"
             strokeWidth: root.weight
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
             PathSvg {
-                path: root.icon.stroke || "M0 0"
+                path: (root.icon && root.icon.stroke) || "M0 0"
             }
         }
         ShapePath {
             strokeColor: "transparent"
-            fillColor: root.icon.fill ? root.color : "transparent"
+            fillColor: root.icon && root.icon.fill ? root.color : "transparent"
             PathSvg {
-                path: root.icon.fill || "M0 0"
+                path: (root.icon && root.icon.fill) || "M0 0"
             }
         }
     }
