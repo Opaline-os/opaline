@@ -68,6 +68,13 @@ PanelWindow {
                     radius: 10
                     color: on ? Qt.rgba(1, 1, 1, 0.13) : hover.hovered ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
                     scale: tap.pressed ? 0.95 : 1
+                    // minimized apps stay here, faded, until you click them back
+                    opacity: modelData.minimized && !hover.hovered ? 0.5 : 1
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: 160
+                        }
+                    }
 
                     Behavior on color {
                         ColorAnimation {

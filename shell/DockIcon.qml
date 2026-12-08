@@ -49,7 +49,10 @@ Item {
         height: 4
         radius: 2
         width: root.on ? 12 : 4
-        color: root.on ? Theme.accentOnDark : Qt.rgba(1, 1, 1, 0.55)
+        // a hollow dot for an app that's only minimized
+        color: root.on ? Theme.accentOnDark : root.running !== null && root.running.minimized ? "transparent" : Qt.rgba(1, 1, 1, 0.55)
+        border.width: root.running !== null && root.running.minimized && !root.on ? 1 : 0
+        border.color: Qt.rgba(1, 1, 1, 0.6)
         Behavior on width {
             SpringAnimation {
                 spring: 5

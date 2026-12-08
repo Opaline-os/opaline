@@ -12,7 +12,7 @@ gtk-theme='adw-gtk3'
 enable-hot-corners=false
 
 [org/gnome/desktop/wm/preferences]
-button-layout='appmenu:close'
+button-layout='appmenu:minimize,maximize,close'
 
 [org/gnome/nautilus/preferences]
 default-folder-viewer='icon-view'

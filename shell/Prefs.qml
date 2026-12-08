@@ -17,6 +17,8 @@ Singleton {
     // "light", "dark" or "auto"
     property alias appearance: json.appearance
     property alias autoArrange: json.autoArrange
+    // which side of a window's title bar its buttons sit on: "left" or "right"
+    property alias windowButtons: json.windowButtons
     property alias reduceTransparency: json.reduceTransparency
     property alias doNotDisturb: json.doNotDisturb
     property alias clock24h: json.clock24h
@@ -88,6 +90,7 @@ Singleton {
             property string accent: "#1f7aec"
             property string appearance: "light"
             property bool autoArrange: false
+            property string windowButtons: "right"
             property bool reduceTransparency: false
             property bool doNotDisturb: false
             property bool clock24h: false
@@ -147,6 +150,7 @@ Singleton {
     onAccentChanged: applyLater.restart()
     onAppearanceChanged: applyLater.restart()
     onAutoArrangeChanged: applyLater.restart()
+    onWindowButtonsChanged: applyLater.restart()
     onReduceTransparencyChanged: applyLater.restart()
     onLockAfterChanged: applyLater.restart()
     onSleepAfterChanged: applyLater.restart()

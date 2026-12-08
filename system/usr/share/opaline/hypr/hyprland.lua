@@ -170,11 +170,6 @@ hl.window_rule({
     match = { class = "^org\\.gnome\\.Calculator$" },
     size = "318 460",
 })
-hl.window_rule({
-    name = "suppress-maximize-events",
-    match = { class = ".*" },
-    suppress_event = "maximize",
-})
 
 hl.on("hyprland.start", function()
     hl.exec_cmd("hyprctl setcursor Opaline-Delta " .. math.floor(input.cursor))
@@ -287,6 +282,58 @@ end
 hl.on("window.close", function(win)
     if win and win.address then before_snap[win.address] = nil end
 end)
+
+-- Minimize. Apps ask with their own button (patches/hyprland lets them), the
+-- dock can ask, and Super+M asks for the window you're in. The window waits out
+-- of sight on a special workspace, and anything that activates it again (its
+-- dock icon, Alt+Tab, a notification) brings it back to whichever workspace
+-- you're on, in the same spot.
+local TUCKED = "minimized"
+
+local function tucked(win)
+    return win ~= nil and win.workspace ~= nil and win.workspace.name == "special:" .. TUCKED
+end
+
+local function tuck(win)
+    if not win or tucked(win) then return end
+    local was = win.workspace
+    hl.dispatch(hl.dsp.window.move({ workspace = "special:" .. TUCKED, window = win, follow = false }))
+    -- hand focus to whatever you used before it, or to the empty desktop
+    local next_up
+    for _, w in ipairs(was and hl.get_workspace_windows(was) or {}) do
+        if w.address ~= win.address and w.mapped and not w.hidden
+            and (not next_up or w.focus_history_id < next_up.focus_history_id) then
+            next_up = w
+        end
+    end
+    if next_up then
+        hl.dispatch(hl.dsp.focus({ window = next_up }))
+    elseif was then
+        hl.dispatch(hl.dsp.focus({ workspace = was.name }))
+    end
+end
+
+local function bring_back(win)
+    if not tucked(win) then return end
+    local mon = win.monitor or hl.get_active_monitor()
+    local here = hl.get_active_workspace(mon)
+    if not here or here.special then return end
+    hl.dispatch(hl.dsp.window.move({ workspace = here.name, window = win, follow = false }))
+    -- activating it may have opened the hidden workspace; shut it again
+    local open = hl.get_active_special_workspace(mon)
+    if open and open.name == "special:" .. TUCKED then
+        hl.dispatch(hl.dsp.workspace.toggle_special(TUCKED))
+    end
+    hl.dispatch(hl.dsp.focus({ window = win }))
+end
+
+hl.on("window.minimize", function(win, minimize)
+    if minimize then tuck(win) else bring_back(win) end
+end)
+hl.on("window.active", function(win)
+    if tucked(win) then bring_back(win) end
+end)
+hl.bind(mod .. " + M", function() tuck(hl.get_active_window()) end)
 
 -- A new resolution (Settings > Display) comes in as a config reload. Floating
 -- windows keep their old spot, which can leave them off-center or hanging off

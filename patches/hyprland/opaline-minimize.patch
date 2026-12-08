@@ -1,0 +1,34 @@
+Let apps minimize themselves.
+
+Hyprland only acts on minimize when a dock asks (foreign-toplevel), and
+doesn't tell apps minimize exists, so GTK greys its minimize button out.
+This advertises the capability and routes an app's own request into the
+same window.minimize event, where Opaline's config tucks the window away.
+
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -846,6 +846,13 @@
+ }
+ 
+ void CWindow::onUpdateState(const SBackendStateRequest& request) {
++    // Opaline: an app asking to minimize itself goes the same way as a dock
++    // asking for it (ForeignToplevelWlr), so the config can decide what it means.
++    if (request.minimized.has_value() && m_isMapped) {
++        IPC::Socket2::sock()->postEvent({.event = "minimized", .data = std::format("{:x},{}", rc<uintptr_t>(this), request.minimized.value() ? 1 : 0)});
++        Event::bus()->m_events.window.minimize.emit(m_self.lock(), request.minimized.value());
++    }
++
+     requestClientFullscreen({
+         .fullscreen        = request.fullscreen,
+         .maximized         = request.maximized,
+--- a/src/protocols/XDGShell.cpp
++++ b/src/protocols/XDGShell.cpp
+@@ -173,6 +173,8 @@
+         *p     = XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN;
+         p      = sc<uint32_t*>(wl_array_add(&arr, sizeof(uint32_t)));
+         *p     = XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE;
++        p      = sc<uint32_t*>(wl_array_add(&arr, sizeof(uint32_t)));
++        *p     = XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE;
+         m_resource->sendWmCapabilities(&arr);
+         wl_array_release(&arr);
+     }

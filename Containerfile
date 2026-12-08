@@ -55,6 +55,27 @@ RUN mkdir -p /out/backgrounds /out/cursors/Opaline-Delta /out/sounds /out/plymou
  && python3 /art/avatars.py /out/avatars \
  && python3 /art/fastfetch_logo.py /art/mark.svg /out/fastfetch/logo.txt 30
 
+# --- hyprland -----------------------------------------------------------------
+# The same Hyprland the COPR ships, rebuilt with Opaline's patches
+# (patches/hyprland/; for now, just letting apps minimize). Pinned to the
+# build the patches were written against: when the COPR moves on, bump
+# HYPRLAND_NEVR and the Release below together, and the build fails loudly if a
+# patch no longer applies.
+FROM registry.fedoraproject.org/fedora:45 AS hyprland
+ARG HYPRLAND_NEVR=hyprland-0.57.2-4.fc45
+COPY system/etc/yum.repos.d/hyprland-sdegler.repo /etc/yum.repos.d/
+COPY patches/hyprland/ /patches/
+RUN dnf -y install --setopt=install_weak_deps=False rpm-build dnf-plugins-core patch \
+ && dnf -y download --source "$HYPRLAND_NEVR" \
+ && rpm -i hyprland-*.src.rpm \
+ && cd /root/rpmbuild/SPECS \
+ && sed -i -e 's/^Release:.*/Release:        4.opaline1%{?dist}/' \
+           -e '/^%autosetup/a for p in /patches/*.patch; do patch -p1 --fuzz=0 -i "$p" || exit 1; done' hyprland.spec \
+ && dnf -y builddep hyprland.spec \
+ && rpmbuild -bb --nocheck hyprland.spec \
+ && mkdir /rpms && cp /root/rpmbuild/RPMS/*/hyprland-[0-9]*.rpm /rpms/ \
+ && ls /rpms
+
 # --- the OS -------------------------------------------------------------------
 FROM quay.io/fedora/fedora-bootc:45
 
@@ -81,6 +102,12 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         dnf -y install --setopt=install_weak_deps=False --skip-unavailable thermald intel-media-driver libva-intel-media-driver; \
     fi \
  && dnf clean all
+
+# Hyprland with Opaline's patches, over the stock one from the layer above.
+# --oldpackage because the COPR may have moved past the pinned version.
+COPY --from=hyprland /rpms/ /tmp/hyprland-rpms/
+RUN rpm -U --oldpackage --replacepkgs /tmp/hyprland-rpms/*.rpm \
+ && rm -rf /tmp/hyprland-rpms
 
 # Everyday conveniences, in their own layer so the big one above stays cached:
 # clipboard history, typing emoji, Night Light, printers that just show up,

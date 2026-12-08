@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 
 // Ties windows to the apps they belong to, for the top bar and the dock.
@@ -22,7 +23,12 @@ Singleton {
     // of being stuck showing the raw id (org.gnome.Nautilus) forever.
     readonly property var entries: DesktopEntries.applications.values
 
+    // Windows that are minimized. Hyprland has no minimized state of its own;
+    // Opaline tucks them onto this special workspace (see hyprland.lua).
+    readonly property var tucked: Hyprland.toplevels.values.filter(h => h.workspace && h.workspace.name === "special:minimized" && h.wayland).map(h => h.wayland)
+
     // One entry per app with windows open, in the order they appeared.
+    // "minimized" means every one of its windows is tucked away.
     readonly property var open: {
         const byKey = {};
         const out = [];
@@ -40,6 +46,7 @@ Singleton {
                     name: root.nameFor(appId, entry),
                     icon: root.iconFor(entry ? entry.icon : appId),
                     active: false,
+                    minimized: true,
                     windows: []
                 };
                 byKey[key] = app;
@@ -48,6 +55,8 @@ Singleton {
             app.windows.push(t);
             if (t.activated)
                 app.active = true;
+            if (root.tucked.indexOf(t) < 0)
+                app.minimized = false;
         }
         return out;
     }
