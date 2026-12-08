@@ -72,7 +72,8 @@ Column {
                         Image {
                             id: pic
                             anchors.fill: parent
-                            source: "file://" + tile.modelData.path
+                            // a tile can show something other than what it picks (the night version in dark mode)
+                            source: "file://" + (tile.modelData.preview || tile.modelData.path)
                             sourceSize: Qt.size(root.tileWidth * 2, root.tileHeight * 2)
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true

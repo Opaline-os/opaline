@@ -53,6 +53,7 @@ ShellRoot {
     EmojiPicker {}
     PolkitDialog {}
     Explainer {}
+    SharpScreen {}
     Lock {}
 
     // `qs ipc call grid toggle` and friends, for keybinds and scripts.

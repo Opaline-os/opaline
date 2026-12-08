@@ -12,9 +12,15 @@ PanelWindow {
         right: true
     }
     exclusionMode: ExclusionMode.Ignore
-    color: "#eef2f6"
+    color: Theme.dark ? "#0e1520" : "#eef2f6"
     WlrLayershell.layer: WlrLayer.Background
     WlrLayershell.namespace: "opaline-wallpaper"
+
+    // Opaline's own wallpapers each have a night version (swell-dark.png and
+    // so on) that dark mode fades over to. Anyone else's picture gets dusk
+    // laid over it instead.
+    readonly property var builtIn: /^(\/usr\/share\/backgrounds\/opaline\/[a-z]+)\.png$/.exec(Prefs.wallpaper)
+    readonly property string nightSource: builtIn ? builtIn[1] + "-dark.png" : ""
 
     Image {
         anchors.fill: parent
@@ -32,10 +38,27 @@ PanelWindow {
         }
     }
 
-    // dark mode: dusk settles over the same wallpaper instead of swapping it
+    Image {
+        id: night
+        anchors.fill: parent
+        source: win.nightSource ? "file://" + win.nightSource : ""
+        fillMode: Image.PreserveAspectCrop
+        sourceSize: Qt.size(win.width * 2, win.height * 2)
+        asynchronous: true
+        smooth: true
+        opacity: Theme.dark && status === Image.Ready ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 1200
+                easing.type: Easing.InOutQuad
+            }
+        }
+    }
+
+    // someone else's picture: dusk settles over it instead
     Rectangle {
         anchors.fill: parent
-        opacity: Theme.dark ? 1 : 0
+        opacity: Theme.dark && night.status !== Image.Ready ? 1 : 0
         gradient: Gradient {
             GradientStop {
                 position: 0

@@ -14,6 +14,9 @@ Singleton {
     // the Settings window, and which of its pages is showing
     property bool settingsWindowOpen: false
     property string windowPage: "wifi"
+    // the dock size while its slider is being dragged (0 when it isn't), so
+    // the dock grows under your hand without saving on every pixel
+    property real dockPreview: 0
 
     function lock() {
         gridOpen = false;

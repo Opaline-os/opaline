@@ -34,6 +34,8 @@ Singleton {
     // per screen, by connector name: { "eDP-1": { mode: "2880x1800@120", scale: 1.5 } }
     property alias displays: json.displays
     property alias recentEmoji: json.recentEmoji
+    // a virtual machine's screen got its sharp first-time size (SharpScreen.qml)
+    property alias sharpScreenDone: json.sharpScreenDone
 
     // mouse and touchpad. pointerSpeed runs from -1 (slow) to 1 (fast)
     property alias pointerSpeed: json.pointerSpeed
@@ -60,6 +62,8 @@ Singleton {
     property alias dockClock: json.dockClock
     property alias dockDate: json.dockDate
     property alias dockWeather: json.dockWeather
+    // 1 is normal; Settings offers 0.75 to 1.5
+    property alias dockSize: json.dockSize
     // empty means the city in the time zone; units are "auto", "c" or "f"
     property alias weatherCity: json.weatherCity
     property alias weatherUnits: json.weatherUnits
@@ -86,7 +90,7 @@ Singleton {
             property bool autoArrange: false
             property bool reduceTransparency: false
             property bool doNotDisturb: false
-            property bool clock24h: true
+            property bool clock24h: false
             property bool uiSounds: true
             property string wallpaper: "/usr/share/backgrounds/opaline/swell.png"
             property string nightLight: "off"
@@ -96,6 +100,7 @@ Singleton {
             property int batterySaverAt: 20
             property var displays: ({})
             property var recentEmoji: []
+            property bool sharpScreenDone: false
             property real pointerSpeed: 0
             property bool pointerAccel: true
             property bool mouseNaturalScroll: false
@@ -116,6 +121,7 @@ Singleton {
             property bool dockClock: true
             property bool dockDate: true
             property bool dockWeather: false
+            property real dockSize: 1
             property string weatherCity: ""
             property string weatherUnits: "auto"
             property bool errorHelp: true

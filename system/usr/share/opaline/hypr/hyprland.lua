@@ -20,6 +20,17 @@ local input = { speed = 0, accel = true, mouseNatural = false, touchpadNatural =
     leftHanded = false, tap = true, ignoreWhileTyping = true, cursor = 24, repeatDelay = 500, repeatRate = 30, layout = "us" }
 for k, v in pairs(type(state.input) == "table" and state.input or {}) do input[k] = v end
 
+-- Night Light in a virtual machine tints the screen with a shader (see the
+-- shell's NightLight.qml). A reload would drop it, so pick up the one in use
+-- from where the shell left its name.
+local function night_shader()
+    local f = io and io.open((os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/opaline/night-current")
+    if not f then return "" end
+    local path = f:read("l") or ""
+    f:close()
+    return path:match("^/[%w/._-]+%.frag$") or ""
+end
+
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 -- screens someone picked a resolution or size for in Settings > Display
 for output, d in pairs(state.displays or {}) do
@@ -44,6 +55,7 @@ hl.config({
         layout = "dwindle",
     },
     decoration = {
+        screen_shader = night_shader(),
         rounding = 20,
         rounding_power = 2.4,
         shadow = {
@@ -78,7 +90,7 @@ hl.config({
         focus_on_activate = true,
         -- what shows for the moment before the wallpaper is drawn: the
         -- wallpaper's own base colour, so logging in doesn't flash black
-        background_color = state.dark and 0xff515866 or 0xffeef2f6,
+        background_color = state.dark and 0xff0e1520 or 0xffeef2f6,
     },
     ecosystem = { no_update_news = true, no_donation_nag = true },
     -- the delta cursors are plain XCursor, so skip the hyprcursor lookup

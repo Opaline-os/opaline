@@ -7,13 +7,18 @@ import Quickshell.Wayland
 PanelWindow {
     id: win
 
+    // Settings > Desktop and dock: the bar grows taller and everything on it
+    // grows from its own end, so it still spans the screen
+    readonly property real k: Math.max(0.75, Math.min(1.5, ShellState.dockPreview || Prefs.dockSize))
+
     anchors {
         bottom: true
         left: true
         right: true
     }
-    exclusiveZone: 74
-    implicitHeight: 14 + 60 + 56
+    exclusiveZone: 14 + Math.round(60 * k)
+    // room above for the name tags that pop out of the icons
+    implicitHeight: 14 + Math.round(60 * k) + Math.round(56 * k)
     color: "transparent"
     WlrLayershell.namespace: "opaline-dock"
     WlrLayershell.layer: WlrLayer.Top
@@ -21,16 +26,17 @@ PanelWindow {
         item: dock
     }
 
-    SystemClock {
-        id: clock
-        precision: SystemClock.Minutes
-    }
-
     Glass {
         id: dock
         smoke: true
-        radius: 18
-        height: 60
+        radius: Math.round(18 * win.k)
+        height: Math.round(60 * win.k)
+        Behavior on height {
+            SpringAnimation {
+                spring: 5
+                damping: 0.4
+            }
+        }
         anchors {
             left: parent.left
             right: parent.right
@@ -44,6 +50,8 @@ PanelWindow {
             anchors.left: parent.left
             anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
+            transformOrigin: Item.Left
+            scale: win.k
 
             Item {
                 width: 30
@@ -100,6 +108,8 @@ PanelWindow {
             anchors.right: parent.right
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
+            transformOrigin: Item.Right
+            scale: win.k
             spacing: 8
 
             NowPlaying {
@@ -136,7 +146,7 @@ PanelWindow {
                 spacing: 8
                 Text {
                     visible: Prefs.dockDate
-                    text: Qt.formatDateTime(clock.date, "ddd, MMM d")
+                    text: Clock.shortDate
                     color: Theme.onSmoke3
                     font.family: Theme.font
                     font.pixelSize: 13
@@ -144,7 +154,7 @@ PanelWindow {
                 }
                 Text {
                     visible: Prefs.dockClock
-                    text: Qt.formatDateTime(clock.date, Prefs.clock24h ? "HH:mm" : "h:mm AP")
+                    text: Clock.time + (Clock.ampm ? " " + Clock.ampm : "")
                     color: Theme.onSmoke
                     font.family: Theme.font
                     font.pixelSize: 13

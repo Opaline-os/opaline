@@ -29,9 +29,16 @@ export XDG_SESSION_TYPE=wayland
 # config is too late for the compositor's own pointer.
 OPALINE_LITE="$(opaline-apply --detect-lite)"
 export OPALINE_LITE
+# virtual graphics cards can't tint the screen themselves (see NightLight.qml)
+OPALINE_VM=0
+systemd-detect-virt -q --vm 2>/dev/null && OPALINE_VM=1
+export OPALINE_VM
 
 export XCURSOR_THEME=Opaline-Delta
-export XCURSOR_SIZE=24
+# opaline-apply just wrote the size from Settings > Mouse here
+XCURSOR_SIZE="$(cat "$config/opaline/hypr/cursor-size" 2>/dev/null)"
+[[ "$XCURSOR_SIZE" =~ ^[0-9]+$ ]] || XCURSOR_SIZE=24
+export XCURSOR_SIZE
 
 start-hyprland -- -c /usr/share/opaline/hypr/hyprland.lua
 status=$?

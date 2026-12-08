@@ -47,9 +47,15 @@ SettingsPage {
         onTriggered: page.refresh()
     }
 
+    // Trying a few in a row is fine: each pick restarts the countdown, and going
+    // back always returns to what the screen had before the first one.
     function setMode(monitor, mode) {
-        pendingOutput = monitor.name;
-        pendingBefore = Object.assign({}, settingFor(monitor.name));
+        if (pendingOutput !== monitor.name) {
+            if (pendingOutput)
+                keep();
+            pendingOutput = monitor.name;
+            pendingBefore = Object.assign({}, settingFor(monitor.name));
+        }
         countdown = 15;
         save(monitor.name, {
             mode: mode
@@ -133,23 +139,42 @@ SettingsPage {
             required property int index
             readonly property var setting: page.settingFor(modelData.name)
             readonly property string currentMode: modelData.width + "x" + modelData.height + "@" + Math.round(modelData.refreshRate)
-            // one entry per resolution, at its best refresh rate, biggest first
+            readonly property bool virtual: modelData.name.startsWith("Virtual-")
+            // One entry per resolution, at its best refresh rate, biggest first.
+            // Only shapes that fit: the screen's own (its preferred mode comes
+            // first) and ordinary widescreen. Screens also offer ultrawide and
+            // cinema sizes, which come out stretched miles wide on a normal one.
             readonly property var modes: {
-                const best = {};
+                const parsed = [];
                 for (const m of modelData.availableModes || []) {
                     const match = /^(\d+)x(\d+)@([\d.]+)Hz$/.exec(m);
-                    if (!match)
-                        continue;
-                    const key = match[1] + "x" + match[2];
-                    const hz = Math.round(parseFloat(match[3]));
-                    if (!best[key] || best[key].hz < hz)
-                        best[key] = {
+                    if (match)
+                        parsed.push({
                             w: +match[1],
                             h: +match[2],
-                            hz: hz
-                        };
+                            hz: Math.round(parseFloat(match[3]))
+                        });
+                }
+                if (!parsed.length)
+                    return [];
+                const shapes = [parsed[0].w / parsed[0].h, 16 / 9, 16 / 10];
+                const fits = m => shapes.some(a => Math.abs(m.w / m.h - a) < 0.02) || (m.w === modelData.width && m.h === modelData.height);
+                const best = {};
+                for (const m of parsed) {
+                    const key = m.w + "x" + m.h;
+                    if (fits(m) && (!best[key] || best[key].hz < m.hz))
+                        best[key] = m;
                 }
                 return Object.values(best).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 6);
+            }
+            function nickname(w, h) {
+                return ({
+                        "5120x2880": "5K",
+                        "3840x2160": "4K",
+                        "2560x1440": "1440p",
+                        "1920x1080": "1080p",
+                        "1280x720": "720p"
+                    })[w + "x" + h] || "";
             }
 
             width: page.bodyWidth
@@ -206,7 +231,7 @@ SettingsPage {
                         Text {
                             id: chipText
                             anchors.centerIn: parent
-                            text: chip.modelData.w + " × " + chip.modelData.h + (chip.index === 0 ? "  (best)" : "")
+                            text: chip.modelData.w + " × " + chip.modelData.h + (screen.nickname(chip.modelData.w, chip.modelData.h) ? "  ·  " + screen.nickname(chip.modelData.w, chip.modelData.h) : "")
                             color: chip.current ? Theme.accent : Theme.ink
                             font.family: Theme.font
                             font.pixelSize: 12
@@ -217,11 +242,22 @@ SettingsPage {
                             cursorShape: Qt.PointingHandCursor
                         }
                         TapHandler {
-                            enabled: !chip.current && page.pendingOutput === ""
+                            enabled: !chip.current
                             onTapped: page.setMode(screen.modelData, chip.mode)
                         }
                     }
                 }
+            }
+
+            Text {
+                visible: screen.virtual
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: "This is a virtual machine. On a Mac with a Retina screen, 3840 × 2160 at 200% is the sharpest: one dot here is one dot there, so nothing gets stretched."
+                color: Theme.ink2
+                font.family: Theme.font
+                font.pixelSize: 12
+                font.weight: Font.Medium
             }
 
             // did the new resolution come out alright?
@@ -237,7 +273,7 @@ SettingsPage {
                     y: 12
                     width: parent.width - 28
                     wrapMode: Text.Wrap
-                    text: "Keep this resolution? Going back in " + page.countdown + " s."
+                    text: "Keep this resolution? Going back in " + page.countdown + " s, in case the screen went funny."
                     color: Theme.ink
                     font.family: Theme.font
                     font.pixelSize: 13

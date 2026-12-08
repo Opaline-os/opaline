@@ -54,6 +54,7 @@ SettingsPage {
         onExited: code => {
             page.problem = code === 0 ? "" : "Couldn't change it: " + (changeErrors.text.trim().split("\n").pop() || "timedatectl failed");
             page.read();
+            Clock.zoneChanged();
             Weather.readZone();
         }
         // qmllint enable signal-handler-parameters

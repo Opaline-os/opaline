@@ -53,6 +53,25 @@ SettingsPage {
     SettingsLabel {
         text: "In the dock"
     }
+    SettingSlider {
+        id: dockSlider
+        width: page.bodyWidth
+        icon: Icons.dock
+        readonly property real shown: ShellState.dockPreview || Prefs.dockSize
+        value: (shown - 0.75) / 0.75
+        note: Math.abs(shown - 1) < 0.03 ? "Normal size" : shown < 1 ? (shown < 0.85 ? "Dainty" : "Smaller") : (shown > 1.35 ? "Chunky" : "Bigger")
+        // snaps to normal when you land near it
+        onMoved: v => {
+            const size = 0.75 + v * 0.75;
+            ShellState.dockPreview = Math.abs(size - 1) < 0.04 ? 1 : Math.round(size * 100) / 100;
+        }
+        onReleased: {
+            if (ShellState.dockPreview)
+                Prefs.dockSize = ShellState.dockPreview;
+            ShellState.dockPreview = 0;
+        }
+        onIconClicked: Prefs.dockSize = 1
+    }
     SettingsToggle {
         icon: Icons.clock
         label: "Time"

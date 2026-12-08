@@ -147,6 +147,14 @@ Singleton {
     readonly property var fog: ({
             stroke: "M5 7h14M3 11h18M5 15h14M8 19h8"
         })
+    // the pointer itself: a soft delta, the same shape as the cursor theme
+    readonly property var pointer: ({
+            stroke: "M5.5 3.2L18.6 11.3L12.9 12.9L9.9 18.4Z",
+            fill: "M5.5 3.2L18.6 11.3L12.9 12.9L9.9 18.4Z"
+        })
+    readonly property var dock: ({
+            stroke: "M4 15.5h16a1.5 1.5 0 0 1 1.5 1.5v1.5a1.5 1.5 0 0 1 -1.5 1.5H4a1.5 1.5 0 0 1 -1.5 -1.5V17A1.5 1.5 0 0 1 4 15.5zM7 6.5h4v4H7zM13 6.5h4v4h-4z"
+        })
     readonly property var mouse: ({
             stroke: "M12 3a6 6 0 0 1 6 6v6a6 6 0 0 1 -12 0V9a6 6 0 0 1 6 -6zM12 7v3"
         })

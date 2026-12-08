@@ -48,6 +48,7 @@ RUN mkdir -p /out/backgrounds /out/cursors/Opaline-Delta /out/sounds /out/plymou
  && python3 /art/wallpaper.py /out/backgrounds/coral.png 3840 2160 coral \
  && python3 /art/wallpaper.py /out/backgrounds/mint.png 3840 2160 mint \
  && python3 /art/wallpaper.py /out/backgrounds/graphite.png 3840 2160 graphite \
+ && for p in swell coral mint graphite; do python3 /art/wallpaper.py /out/backgrounds/$p-dark.png 3840 2160 $p-dark; done \
  && python3 /art/cursors.py /out/cursors/Opaline-Delta \
  && python3 /art/sounds.py /out/sounds \
  && python3 /art/bootsplash.py /art/mark.svg /fonts/PlusJakartaSans-VF.ttf /out/plymouth /out/panes \

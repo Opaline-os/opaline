@@ -28,11 +28,6 @@ PanelWindow {
     // look, don't touch: clicks go to the desktop underneath
     mask: Region {}
 
-    SystemClock {
-        id: clock
-        precision: SystemClock.Minutes
-    }
-
     Column {
         id: stack
         x: win.right ? 0 : win.inset
@@ -40,19 +35,37 @@ PanelWindow {
         width: parent.width - win.inset
         spacing: 6
 
-        Text {
+        Item {
             visible: Prefs.widgetClock
             width: parent.width
-            horizontalAlignment: win.right ? Text.AlignRight : Text.AlignLeft
-            text: Qt.formatDateTime(clock.date, Prefs.clock24h ? "HH:mm" : "h:mm")
-            color: Theme.ink
-            font.family: Theme.font
-            font.pixelSize: 92
-            font.weight: Font.Light
-            font.letterSpacing: -3
-            // a whisper of shadow so it reads on any wallpaper
-            style: Text.Raised
-            styleColor: Theme.dark ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.35)
+            height: bigTime.implicitHeight
+            Row {
+                x: win.right ? parent.width - width : 0
+                spacing: 10
+                Text {
+                    id: bigTime
+                    text: Clock.time
+                    color: Theme.ink
+                    font.family: Theme.font
+                    font.pixelSize: 92
+                    font.weight: Font.Light
+                    font.letterSpacing: -3
+                    // a whisper of shadow so it reads on any wallpaper
+                    style: Text.Raised
+                    styleColor: Theme.dark ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.35)
+                }
+                // AM or PM, small and sitting on the baseline like a footnote
+                Text {
+                    visible: Clock.ampm !== ""
+                    anchors.baseline: bigTime.baseline
+                    text: Clock.ampm
+                    color: Theme.ink2
+                    font.family: Theme.font
+                    font.pixelSize: 26
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 1
+                }
+            }
         }
         Text {
             visible: Prefs.widgetDate
@@ -60,7 +73,7 @@ PanelWindow {
             horizontalAlignment: win.right ? Text.AlignRight : Text.AlignLeft
             leftPadding: win.right ? 0 : 4
             rightPadding: win.right ? 4 : 0
-            text: Qt.formatDateTime(clock.date, "dddd, MMMM d")
+            text: Clock.longDate
             color: Theme.ink2
             font.family: Theme.font
             font.pixelSize: 20

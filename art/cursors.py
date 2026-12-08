@@ -21,7 +21,7 @@ DANGER = "#e5484d"
 
 # XCursor nominal sizes. The drawing grid is 32 units, rendered at size*4/3 px
 # so a "24" cursor is the size people expect.
-SIZES = (24, 32, 48, 64)
+SIZES = (16, 20, 24, 28, 32, 40, 48, 56, 64, 72, 80, 96)
 GRID = 32
 
 

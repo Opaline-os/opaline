@@ -63,6 +63,7 @@ SettingsPage {
         current: Prefs.wallpaper
         builtIn: [["swell", "Swell"], ["coral", "Coral"], ["mint", "Mint"], ["graphite", "Graphite"]].map(w => ({
                     path: page.backgrounds + w[0] + ".png",
+                    preview: page.backgrounds + w[0] + (Theme.dark ? "-dark" : "") + ".png",
                     label: w[1]
                 }))
         onPicked: path => Prefs.wallpaper = path
