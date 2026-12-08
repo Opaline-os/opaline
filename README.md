@@ -39,6 +39,11 @@ Windows.
 - **Night light** that warms the screen after sunset, including in a VM,
   where it falls back to a screen shader because virtual GPUs can't do the
   usual color trick.
+- **Window buttons that are Opaline's own**: close, minimize and full size on
+  every app. Three soft pebbles that swell a little when you point at them,
+  on the left or the right (Settings > Desktop). Minimize works for real: Hyprland is patched
+  (`patches/hyprland/`) so an app's own button reaches it, and the window
+  waits off-screen until you click its dock icon or Alt+Tab to it.
 - **Auto-arrange.** Windows float freely by default. Flip the switch and they
   tile themselves into place. Super + arrows snaps them to halves.
 - **Mouse and touchpad that feel how you like**: pointer speed and
@@ -50,6 +55,19 @@ Windows.
   and the same in the dock if you like. The dock has a size slider. Clocks are
   12-hour with a little AM/PM unless you flip it to 24. Weather comes from Open-Meteo (free,
   no account); it only ever sends the city name.
+- **Weather**, a window that's the sky outside: a sun with slow rays when it's
+  clear, clouds drifting past when it isn't, fog, lightning, stars at night.
+  Rain splashes off the icons and the big temperature, and snow piles up on
+  them and melts once it stops. The next 24 hours, the week, and the details
+  (feels like, wind, humidity, UV, pressure, sunrise) with a note on each that
+  says what it means for you. Click the city to change it.
+- **Music**, for everything in your Music folder: albums with their covers,
+  songs, artists, search across all of it, shuffle, repeat, gapless playback.
+  The player bar takes on the color of the cover. It keeps playing when you
+  close the window, and the dock and the media keys (even while locked)
+  still reach it, since it speaks MPRIS. Open a song from Files and it plays it, library
+  or not. The engine is a small Python + GStreamer program
+  (`/usr/libexec/opaline/music`); the window is QML like the rest.
 - **Your own pictures**: wallpapers and profile pictures from your Pictures,
   Downloads or Desktop folders, next to the four built-in wallpapers.
 - **The stuff you'd miss otherwise**: Alt+Tab, clipboard history
@@ -214,6 +232,22 @@ admin prompt, the lock screen and logging out and back in, and saves
 screenshots to `out/smoke/`. `build/smoke-setup.sh` does the same for
 first-time setup. `build/run.sh --ssh` gets you a shell in a running test VM.
 
+To see a weather that isn't happening, run
+`qs -p /usr/share/opaline/shell ipc call weather sky rain` in the VM (also
+`clear`, `night`, `partly`, `partlyNight`, `cloudy`, `fog`, `drizzle`, `snow`,
+`storm`); `sky ""` goes back to the real one.
+
+### Pretend radios in VMs
+
+A VM has a network cable and nothing else, so in a VM Opaline makes up the
+rest. `opaline-vm-wifi` creates a virtual Wi-Fi card (mac80211_hwsim), tucks
+the real network card into its own namespace behind a little access point
+called "Mac Next Door", and joins it, so the desktop sees Wi-Fi with signal
+bars instead of "Wired". SSH into the VM still works; port 22 is forwarded
+through. `opaline-vm-bluetooth` adds a virtual Bluetooth adapter. Both check
+`ConditionVirtualization=vm` and step aside if real hardware turns up. UTM
+VMs get a virtio sound card from `build/utm.sh`.
+
 ## Slow machines
 
 If there's no real GPU (EGL says it's rendering with llvmpipe), Opaline turns
@@ -238,6 +272,7 @@ with `OPALINE_LITE=1` or `OPALINE_LITE=0` in the session's environment.
 | Super + E | files |
 | Super + Q | close window |
 | Super + F | fullscreen |
+| Super + M | minimize (its dock icon brings it back) |
 | Super + V | float/tile this window |
 | Super + L | lock |
 | Super + 1-9 | workspaces |
