@@ -34,15 +34,21 @@ Windows.
   date and time, updates, shortcuts, advanced and about.
 - **Any accent color.** Nine presets or any hex code. GNOME apps follow along.
 - **Light or dark.** Or Auto, which goes dark at 9 pm and back at 7 am. Apps
-  follow along through the usual GNOME switches.
+  follow along through the usual GNOME switches. The built-in wallpapers have
+  night versions: same waves, drawn on a dark sky in your palette's color.
+- **Night light** that warms the screen after sunset, including in a VM,
+  where it falls back to a screen shader because virtual GPUs can't do the
+  usual color trick.
 - **Auto-arrange.** Windows float freely by default. Flip the switch and they
   tile themselves into place. Super + arrows snaps them to halves.
 - **Mouse and touchpad that feel how you like**: pointer speed and
   acceleration, scroll speed, natural scrolling, tap to click, left-handed,
-  pointer size, and a switch that turns smooth scrolling off everywhere
+  a pointer size slider from tiny to "you will never lose this one again",
+  and a switch that turns smooth scrolling off everywhere
   (Hyprland gets plain wheel notches, Firefox stops gliding).
 - **Desktop widgets**: a big clock, the date and the weather in a top corner,
-  and the same in the dock if you like. Weather comes from Open-Meteo (free,
+  and the same in the dock if you like. The dock has a size slider. Clocks are
+  12-hour with a little AM/PM unless you flip it to 24. Weather comes from Open-Meteo (free,
   no account); it only ever sends the city name.
 - **Your own pictures**: wallpapers and profile pictures from your Pictures,
   Downloads or Desktop folders, next to the four built-in wallpapers.
@@ -51,9 +57,13 @@ Windows.
   password prompt in the same glass as everything else.
 - **Notices when something breaks**, in words a person would use: an app
   crashed, a background service gave up, the disk is full, memory ran out.
-  Hit Explain and a small AI that runs on the computer itself (Qwen2.5 1.5B
-  through llama.cpp) says what happened and what to try. No account, no API
-  key, nothing sent anywhere. It doesn't read raw stack traces (small models
+  A small AI that runs on the computer itself (Qwen2.5 1.5B through
+  llama.cpp) writes the notice, and Explain says what to try. If its wording
+  is clumsy, Say it differently asks again. No account, no API key, nothing
+  sent anywhere. It loads during the boot animation (`opaline-ai.service`,
+  about 1.2 GB of memory), so boot takes a few seconds longer and the answer
+  is ready by the time anything goes wrong. Plain stuff like Wi-Fi dropping
+  gets a plain, prewritten notice. It doesn't read raw stack traces (small models
   make things up from those); Opaline reads the trace and hands it the facts.
 - **A login screen and first-time setup.** A fresh install boots into a
   hidden setup account that asks your name, Wi-Fi, time zone and favorite
@@ -248,6 +258,5 @@ with `OPALINE_LITE=1` or `OPALINE_LITE=0` in the session's environment.
 
 There's no GRUB theme (you only see it if you hold Esc while it starts), snapping is
 keyboard-only for now (no dragging a window to the edge), and the live USB
-only boots on UEFI machines. Windows and Android app support, the AI error
-explainer and the "this one's made for Mac" helper are planned but not
-started.
+only boots on UEFI machines. Windows and Android app support and the
+"this one's made for Mac" helper are planned but not started.
