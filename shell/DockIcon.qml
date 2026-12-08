@@ -31,7 +31,7 @@ Item {
         width: 32
         height: 32
         sourceSize: Qt.size(64, 64)
-        source: root.appId === "opaline-settings" ? Apps.iconFor("opaline-settings") : Apps.iconFor(root.entry ? root.entry.icon : root.appId)
+        source: root.appId.startsWith("opaline-") ? Apps.iconFor(root.appId) : Apps.iconFor(root.entry ? root.entry.icon : root.appId)
         scale: tap.pressed ? 0.86 : hover.hovered ? 1.08 : 1
         Behavior on scale {
             SpringAnimation {

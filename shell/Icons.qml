@@ -191,4 +191,11 @@ Singleton {
     readonly property var gear: ({
             stroke: "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1 -2.1M16.6 7.4l2.1 -2.1"
         })
+    readonly property var pin: ({
+            stroke: "M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z",
+            fill: "M10 10a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"
+        })
+    readonly property var arrowUp: ({
+            stroke: "M12 20V5M6 11l6-6 6 6"
+        })
 }

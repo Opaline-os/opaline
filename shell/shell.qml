@@ -48,6 +48,7 @@ ShellRoot {
     AppGrid {}
     SettingsPanel {}
     SettingsWindow {}
+    WeatherWindow {}
     Switcher {}
     ClipboardPicker {}
     EmojiPicker {}
@@ -81,6 +82,21 @@ ShellRoot {
         function close(): void {
             ShellState.settingsOpen = false;
             ShellState.settingsWindowOpen = false;
+        }
+    }
+    // `qs ipc call weather sky snow` shows off a sky that isn't happening
+    // (clear, night, partly, partlyNight, cloudy, fog, drizzle, rain, snow,
+    // storm); `sky ""` goes back to the real one
+    IpcHandler {
+        target: "weather"
+        function open(): void {
+            ShellState.weatherOpen = true;
+        }
+        function close(): void {
+            ShellState.weatherOpen = false;
+        }
+        function sky(name: string): void {
+            Weather.preview = name;
         }
     }
     IpcHandler {

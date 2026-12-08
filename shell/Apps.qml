@@ -15,7 +15,15 @@ Singleton {
             "org.gnome.Loupe": "Photos",
             "org.gnome.Geary": "Mail",
             "org.gnome.Ptyxis": "Terminal",
-            "opaline-settings": "Settings"
+            "opaline-settings": "Settings",
+            "opaline-weather": "Weather"
+        })
+
+    // Opaline's own apps are windows of the shell, which all call themselves
+    // org.quickshell; their titles tell them apart
+    readonly property var shellWindows: ({
+            "Settings": "opaline-settings",
+            "Weather": "opaline-weather"
         })
 
     // The app list loads after the shell starts. Reading it here makes
@@ -33,8 +41,7 @@ Singleton {
         const byKey = {};
         const out = [];
         for (const t of ToplevelManager.toplevels.values) {
-            // the Settings window belongs to the shell itself
-            const appId = t.appId === "org.quickshell" ? "opaline-settings" : t.appId;
+            const appId = t.appId === "org.quickshell" ? root.shellWindows[t.title] : t.appId;
             const entry = root.entryFor(appId);
             const key = entry ? entry.id : appId;
             if (!key)
@@ -105,6 +112,10 @@ Singleton {
         }
         if (id === "opaline-settings") {
             ShellState.openSettingsWindow("");
+            return;
+        }
+        if (id === "opaline-weather") {
+            ShellState.weatherOpen = true;
             return;
         }
         const entry = root.entryFor(id);

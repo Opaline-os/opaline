@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Weather
+Comment=The sky outside, inside
+Exec=qs -p /usr/share/opaline/shell ipc call weather open
+Icon=opaline-weather
+Categories=Utility;
+Keywords=forecast;rain;snow;temperature;sun;wind;
