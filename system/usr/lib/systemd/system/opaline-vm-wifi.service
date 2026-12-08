@@ -1,0 +1,21 @@
+# Pretend Wi-Fi in virtual machines (/usr/libexec/opaline/vm-wifi): the VM's
+# network card is tucked away and shared over a simulated access point, so the
+# desktop sees Wi-Fi like on a real laptop instead of a cable.
+[Unit]
+Description=Simulated Wi-Fi for virtual machines
+Documentation=file:/usr/libexec/opaline/vm-wifi
+ConditionVirtualization=vm
+# the card has to be hidden before NetworkManager starts looking at it
+Before=NetworkManager.service
+After=systemd-modules-load.service
+
+[Service]
+Type=notify
+NotifyAccess=all
+ExecStart=/usr/libexec/opaline/vm-wifi
+TimeoutStartSec=30
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

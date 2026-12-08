@@ -1,0 +1,12 @@
+#!/usr/bin/bash
+# dhcpcd hook for vm-wifi: hands the network card's DNS servers to the pretend
+# access point's dnsmasq (which re-reads the file when it changes).
+set -eu
+out=/run/opaline-vm-wifi/resolv.conf
+servers="${new_domain_name_servers:-${new_routers:-}}"
+[[ -n "$servers" ]] || exit 0
+tmp="$out.new"
+for s in $servers; do
+    [[ "$s" =~ ^[0-9.]+$ ]] && echo "nameserver $s"
+done > "$tmp"
+mv "$tmp" "$out"

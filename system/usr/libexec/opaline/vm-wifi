@@ -1,0 +1,167 @@
+#!/usr/bin/bash
+# Pretend Wi-Fi for virtual machines, so Opaline in UTM or QEMU behaves like
+# it does on a laptop instead of saying "Wired".
+#
+# Two simulated radios (mac80211_hwsim) hear each other. One of them, and the
+# VM's real network card, move into a hidden network namespace, where the
+# radio becomes an access point that shares the card's connection. The other
+# radio is the only network the rest of the system can see, so NetworkManager
+# joins "Mac Next Door" like any Wi-Fi and the internet arrives through it.
+#
+# Run by opaline-vm-wifi.service, in VMs only. Stays in the foreground while
+# the access point runs; stopping it puts the network card back.
+set -euo pipefail
+
+NS=opaline-uplink
+SSID="Mac Next Door"
+PASSPHRASE="glass-house"
+AP_IP=10.42.0.1
+CLIENT_IP=10.42.0.2
+RUN=/run/opaline-vm-wifi
+PROFILE=/etc/NetworkManager/system-connections/opaline-vm-wifi.nmconnection
+
+say() { echo "vm-wifi: $*"; }
+in_ns() { ip netns exec "$NS" "$@"; }
+
+# The network card: an ethernet device on a real bus (virtio, e1000...).
+find_uplink() {
+    local dev
+    for dev in /sys/class/net/*; do
+        [[ -e "$dev/device" && ! -e "$dev/wireless" && ! -e "$dev/phy80211" ]] || continue
+        [[ "$(cat "$dev/type")" == 1 ]] || continue
+        basename "$dev"
+        return 0
+    done
+    return 1
+}
+
+hwsim_phys() {
+    local phy
+    for phy in /sys/class/ieee80211/*; do
+        [[ "$(basename "$(readlink -f "$phy/device/driver")")" == mac80211_hwsim ]] && basename "$phy"
+    done
+}
+
+netdev_of() {
+    ls "/sys/class/ieee80211/$1/device/net/" 2>/dev/null | head -1
+}
+
+cleanup() {
+    trap - EXIT INT TERM
+    jobs -p | xargs -r kill 2>/dev/null || true
+    wait 2>/dev/null || true
+    # deleting the namespace hands the card and the radio back to the system
+    ip netns del "$NS" 2>/dev/null || true
+}
+
+# A VM with a real Wi-Fi card passed through doesn't need any of this.
+for dev in /sys/class/net/*; do
+    if [[ -e "$dev/phy80211" ]] && [[ "$(basename "$(readlink -f "$dev/device/driver" 2>/dev/null)")" != mac80211_hwsim ]]; then
+        say "this VM has a real Wi-Fi card ($(basename "$dev")), leaving it be"
+        exit 0
+    fi
+done
+
+uplink=""
+for _ in $(seq 1 30); do
+    uplink=$(find_uplink) && break
+    sleep 0.5
+done
+[[ -n "$uplink" ]] || { say "no network card to share, so no Wi-Fi either"; exit 1; }
+
+ip netns del "$NS" 2>/dev/null || true
+modprobe -r mac80211_hwsim 2>/dev/null || true
+modprobe mac80211_hwsim radios=2
+for _ in $(seq 1 20); do
+    mapfile -t phys < <(hwsim_phys | sort -V)
+    (( ${#phys[@]} >= 2 )) && break
+    sleep 0.25
+done
+(( ${#phys[@]} >= 2 )) || { say "the simulated radios didn't show up"; exit 1; }
+ap_phy=${phys[-1]}
+ap_if=$(netdev_of "$ap_phy")
+[[ -n "$ap_if" ]] || { say "radio $ap_phy has no network device"; exit 1; }
+
+trap cleanup EXIT INT TERM
+mkdir -p "$RUN"
+ip netns add "$NS"
+ip link set "$uplink" netns "$NS"
+iw phy "$ap_phy" set netns name "$NS"
+# hwsim's sniffing device would otherwise show up as a mystery network card
+for mon in /sys/class/net/hwsim*; do
+    [[ -e "$mon" ]] && ip link set "$(basename "$mon")" netns "$NS"
+done
+
+in_ns ip link set lo up
+in_ns ip link set "$uplink" up
+in_ns ip addr add "$AP_IP/24" dev "$ap_if"
+in_ns sysctl -qw net.ipv4.ip_forward=1
+# out through the card; and SSH coming in on the card goes on to the
+# system, which build/run.sh --ssh and UTM's port forwards rely on
+in_ns nft -f - <<NFT
+table ip opaline {
+    chain out {
+        type nat hook postrouting priority srcnat;
+        oifname "$uplink" masquerade
+    }
+    chain in {
+        type nat hook prerouting priority dstnat;
+        iifname "$uplink" tcp dport 22 dnat to $CLIENT_IP
+    }
+}
+NFT
+
+cat > "$RUN/hostapd.conf" <<CONF
+interface=$ap_if
+driver=nl80211
+ssid=$SSID
+hw_mode=g
+channel=6
+wpa=2
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+wpa_passphrase=$PASSPHRASE
+CONF
+: > "$RUN/resolv.conf"
+
+# The system side remembers the network, so it joins by itself at boot
+# (NetworkManager reads this when it starts, which is after us).
+if [[ ! -f "$PROFILE" ]]; then
+    install -m 600 /dev/stdin "$PROFILE" <<PROFILE
+[connection]
+id=$SSID
+uuid=6f70616c-696e-4500-8000-766d77696669
+type=wifi
+autoconnect=true
+
+[wifi]
+mode=infrastructure
+ssid=$SSID
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=$PASSPHRASE
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+PROFILE
+fi
+
+# the card's own address, and where to ask for names
+in_ns dhcpcd --nobackground --ipv4only --noipv4ll --nohook resolv.conf --nohook hostname \
+    --script /usr/libexec/opaline/vm-wifi-lease "$uplink" &
+in_ns hostapd "$RUN/hostapd.conf" &
+in_ns dnsmasq --keep-in-foreground --conf-file=/dev/null --bind-interfaces --interface="$ap_if" \
+    --except-interface=lo --resolv-file="$RUN/resolv.conf" \
+    --dhcp-range="$CLIENT_IP,$CLIENT_IP,12h" --dhcp-option=option:router,"$AP_IP" \
+    --dhcp-option=option:dns-server,"$AP_IP" --dhcp-leasefile="$RUN/leases" &
+
+say "sharing $uplink as \"$SSID\" on $ap_if"
+systemd-notify --ready --status="Sharing $uplink as $SSID" || true
+# if any of the three stops, stop everything; systemd starts it over
+wait -n
+say "one of the helpers stopped, starting over"
+exit 1

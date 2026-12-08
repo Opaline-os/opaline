@@ -19,6 +19,8 @@ IMAGE="${UTM_DISK:-$ROOT/out/opaline.qcow2}"
 NAME="${UTM_NAME:-opaline}"
 [[ "$NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "utm.sh: UTM_NAME '$NAME' should be letters, numbers, dots, dashes and underscores." >&2; exit 1; }
 BUNDLE="$ROOT/out/$NAME.utm"
+# sound comes out of the Mac's speakers; the image has the guest driver
+SOUND=virtio-sound-pci
 VARS="$(brew --prefix qemu 2>/dev/null || echo /opt/homebrew)/share/qemu/edk2-arm-vars.fd"
 
 [[ -f "$IMAGE" ]] || { echo "utm.sh: no $IMAGE yet. Run build/image.sh first." >&2; exit 1; }
@@ -132,13 +134,23 @@ if [[ ! -f "$BUNDLE/config.plist" ]]; then
     </dict>
   </array>
   <key>Serial</key><array/>
-  <key>Sound</key><array/>
+  <key>Sound</key>
+  <array>
+    <dict>
+      <key>Hardware</key><string>$SOUND</string>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST
   plutil -lint -s "$BUNDLE/config.plist"
   echo "made $BUNDLE"
 else
+  # VMs made before sound was added get it now; nothing else in them changes
+  if ! plutil -extract Sound.0.Hardware raw -o - "$BUNDLE/config.plist" >/dev/null 2>&1; then
+    plutil -replace Sound -json "[{\"Hardware\": \"$SOUND\"}]" "$BUNDLE/config.plist"
+    echo "gave $NAME sound"
+  fi
   echo "refreshed the disk in $BUNDLE"
 fi
 

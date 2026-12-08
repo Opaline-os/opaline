@@ -109,6 +109,14 @@ COPY --from=hyprland /rpms/ /tmp/hyprland-rpms/
 RUN rpm -U --oldpackage --replacepkgs /tmp/hyprland-rpms/*.rpm \
  && rm -rf /tmp/hyprland-rpms
 
+# VMs have no radios, so vm-wifi and vm-bluetooth give them pretend ones: a
+# Wi-Fi access point inside the VM that carries its real network (so Opaline
+# sees Wi-Fi, not a cable) and a virtual Bluetooth adapter. Both services skip
+# real hardware. bluez-libs-devel is only here for btvirt, which Fedora ships in it.
+RUN dnf -y install --setopt=install_weak_deps=False hostapd dnsmasq dhcpcd bluez-libs-devel \
+        "kernel-modules-internal-$(rpm -q --qf '%{VERSION}-%{RELEASE}' kernel-core)" \
+ && dnf clean all
+
 # Everyday conveniences, in their own layer so the big one above stays cached:
 # clipboard history, typing emoji, Night Light, printers that just show up,
 # USB sticks and phones formatted somewhere else, and the dialog Hyprland
@@ -155,7 +163,8 @@ RUN set -eu; \
     fi; \
     systemd-sysusers /usr/lib/sysusers.d/opaline-setup.conf; \
     systemctl enable greetd.service bluetooth.service NetworkManager.service tuned.service tuned-ppd.service cups.socket avahi-daemon.service \
-        opaline-update.timer opaline-update-status.service opaline-hide-boot-menu.service opaline-ai.service; \
+        opaline-update.timer opaline-update-status.service opaline-hide-boot-menu.service opaline-ai.service \
+        opaline-vm-wifi.service opaline-vm-bluetooth.service; \
     : "bootc's own update timer restarts the computer by itself; ours only downloads"; \
     systemctl mask bootc-fetch-apply-updates.timer; \
     : "the shell is the password prompt now; two agents would fight over it"; \

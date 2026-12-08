@@ -1,0 +1,10 @@
+#!/usr/bin/bash
+# A virtual Bluetooth controller for VMs (opaline-vm-bluetooth.service).
+# btvirt emulates the controller in software and plugs it in through
+# /dev/vhci, so bluetoothd and the shell treat it like a real adapter.
+set -eu
+for btvirt in /usr/libexec/bluetooth/btvirt /usr/bin/btvirt; do
+    [[ -x "$btvirt" ]] && exec "$btvirt" -l1
+done
+echo "vm-bluetooth: btvirt isn't installed, so no Bluetooth in this VM" >&2
+exit 1
