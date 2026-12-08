@@ -288,6 +288,68 @@ hl.on("window.close", function(win)
     if win and win.address then before_snap[win.address] = nil end
 end)
 
+-- A new resolution (Settings > Display) comes in as a config reload. Floating
+-- windows keep their old spot, which can leave them off-center or hanging off
+-- a smaller screen. When a screen changes size, recenter the window you're in
+-- (Settings, nearly always) and pull back any that no longer fit.
+-- Each reload starts a fresh Lua state, so the sizes from last time live in
+-- a file: one "name WxH@scale" line per screen.
+local SIZES_FILE = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/opaline-screen-sizes"
+
+local function read_sizes()
+    local sizes = {}
+    local f = io and io.open(SIZES_FILE)
+    if not f then return sizes end
+    for name, size in f:read("a"):gmatch("(%S+) (%S+)") do sizes[name] = size end
+    f:close()
+    return sizes
+end
+
+local function write_sizes(sizes)
+    local f = io and io.open(SIZES_FILE, "w")
+    if not f then return end
+    for name, size in pairs(sizes) do f:write(name, " ", size, "\n") end
+    f:close()
+end
+
+local function fits(win, ax, ay, aw, ah)
+    local x, y = pair(win.at)
+    local w, h = pair(win.size)
+    return x >= ax and y >= ay and x + w <= ax + aw and y + h <= ay + ah
+end
+
+local function center(win, ax, ay, aw, ah)
+    local w, h = pair(win.size)
+    w, h = math.min(w, aw - 2 * GAP_OUT), math.min(h, ah - 2 * GAP_OUT)
+    place(win, ax + (aw - w) / 2, ay + (ah - h) / 2, w, h)
+end
+
+local function tidy_floating()
+    local resized, before, now = {}, read_sizes(), {}
+    for _, mon in ipairs(hl.get_monitors() or {}) do
+        local size = string.format("%dx%d@%.2f", mon.width or 0, mon.height or 0, mon.scale or 1)
+        if before[mon.name] and before[mon.name] ~= size then resized[mon.name] = true end
+        now[mon.name] = size
+    end
+    write_sizes(now)
+    local active = hl.get_active_window()
+    for _, win in ipairs(hl.get_windows() or {}) do
+        local mon = win.monitor
+        if win.mapped and not win.hidden and win.floating and mon
+            and not (win.fullscreen and win.fullscreen ~= 0) then
+            local ax, ay, aw, ah = work_area(mon)
+            local mine = resized[mon.name] and active and active.address == win.address
+            if mine or not fits(win, ax, ay, aw, ah) then
+                before_snap[win.address] = nil
+                center(win, ax, ay, aw, ah)
+            end
+        end
+    end
+end
+
+hl.on("hyprland.start", tidy_floating)
+hl.on("config.reloaded", function() pcall(tidy_floating) end)
+
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
     hl.bind(mod .. " + " .. dir, function() snap(dir) end)
     hl.bind(mod .. " + ALT + " .. dir, hl.dsp.focus({ direction = dir }))
