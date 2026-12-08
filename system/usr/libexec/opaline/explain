@@ -1,10 +1,13 @@
 #!/usr/bin/python3 -I
-"""Explains a problem error-watch caught, in plain words, for the Explain card.
+"""Explains a problem error-watch caught, in plain words.
 
   explain ID    the explanation for ~/.local/state/opaline/errors/ID.json, as JSON
 
-Everything happens on this computer: a small language model (Qwen2.5 1.5B,
-run by llama.cpp) writes the explanation, so there's no account, no key and
+error-watch runs this as soon as something breaks, so the notice itself can
+say what happened; the Explain card runs it again and gets the kept answer.
+
+The words come from Opaline's built-in AI (/usr/libexec/opaline/ai), a small
+model that's always loaded and runs on this computer: no account, no key,
 nothing sent anywhere.
 
 A model that size is good at putting facts into friendly words and bad at
@@ -13,9 +16,7 @@ the rules below read the trace and hand the model what they found ("it crashed
 inside the graphics driver"). For a failed service it gets the service's own
 log lines, which are written for people and which it handles well. A full
 disk or running out of memory needs no model at all: Opaline's own notes say
-it all. If the model can't run, the notes answer everything.
-
-Answers are kept with the problem, so opening it again is instant.
+it all. If the AI can't answer, the notes answer everything.
 
 The JSON is {"ok": true, "source": "ai" | "notes", "title", "headline",
 "what", "steps": [...], "details", "hint"} or {"ok": false, "problem"}.
@@ -24,50 +25,17 @@ The JSON is {"ok": true, "source": "ai" | "notes", "title", "headline",
 import json
 import os
 import re
+import socket
 import sys
+import time
 from pathlib import Path
 
-MODEL = Path("/usr/share/opaline/models/qwen2.5-1.5b-instruct-q4_k_m.gguf")
+AI_SOCKET = "/run/opaline-ai/socket"
 HOME = str(Path.home())
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state") / "opaline" / "errors"
+AI_STARTING = 90  # a problem right after boot may beat the AI to being ready
+AI_THINKING = 180  # a slow computer, busy with other things
 
-SYSTEM = """\
-You explain computer problems to people who aren't technical, on Opaline, a Linux desktop.
-You get one problem the computer caught, and either what Opaline found out about it or what the computer wrote in its log. Explain it like a patient friend who knows computers.
-- Plain words. Never quote the log, never name libraries, files or error codes, never blame the person.
-- Say only what you were told. If it doesn't show why, say it isn't clear.
-- When an app crashes, anything not saved in it may be gone, and the rest of the computer is fine.
-- Steps are things anyone can do: open the app again, restart the computer, check a cable or drive, look for updates in Software. One to three steps.
-- headline: a few words. what: one or two short sentences."""
-
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "headline": {"type": "string"},
-        "what": {"type": "string"},
-        "steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3},
-    },
-    "required": ["headline", "what", "steps"],
-}
-
-# Worked examples, one of each kind of question. Small models copy the shape of
-# an example far more reliably than they follow rules, so these carry the tone.
-EXAMPLES = [
-    ("The app called Photos crashed.\nWhat Opaline found: it crashed inside the graphics driver, while drawing on the screen.",
-     {"headline": "Photos tripped over the graphics",
-      "what": "Photos closed while drawing on the screen. That points at the graphics driver more than at "
-              "Photos itself. Anything unsaved in it may be gone.",
-      "steps": ["Open Photos again.", "If it keeps happening, restart the computer.",
-                "Look for updates in Software, since graphics fixes come through there."]}),
-    ("Network folders stopped working.\nIts log:\nmount-nas.service failed: exit-code.\n"
-     "mount error(113): could not connect to 192.0.2.10: No route to host",
-     {"headline": "Couldn't reach the network folder",
-      "what": "The computer tried to open a shared folder on another device and couldn't find that device "
-              "on the network.",
-      "steps": ["Make sure the other device is turned on.",
-                "Check that this computer is on the same Wi-Fi or network.",
-                "Restart the computer to try again."]}),
-]
 
 # case matters: a loose "libgl" would also match libglib, which nearly every app loads
 GRAPHICS = re.compile(r"\b(libgallium|libGL(X\w*|dispatch)?\.|libEGL|libGLES|libvulkan|libdrm|libgbm|"
@@ -94,7 +62,7 @@ def crash_findings(details):
         return "it noticed something had gone wrong and stopped itself on purpose, which is how apps avoid making things worse."
     # names can carry compiler suffixes (".isra.0") and symbol versions ("@@GLIBC_2.34")
     if top and all(IDLE.match(re.sub(r"[.@].*", "", name)) for name, _ in top):
-        return "it wasn't in the middle of anything when it stopped, so the log doesn't show why."
+        return "it closed suddenly while it was just sitting there, and the log doesn't show why."
     if signal in ("SIGSEGV", "SIGBUS", "SIGILL"):
         return "it ran into a bug in the app itself. The log doesn't say what it was doing at the time."
     return "the log doesn't show why."
@@ -154,42 +122,41 @@ def notes(problem):
 
 
 class ModelUnavailable(Exception):
-    """The model couldn't answer; the message says why, for the card."""
+    """The AI couldn't answer; the message says why, for the card."""
+
+
+def connect():
+    """The AI's socket, waiting a little if it's still starting up."""
+    give_up = time.monotonic() + AI_STARTING
+    while True:
+        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            conn.connect(AI_SOCKET)
+            return conn
+        except (FileNotFoundError, ConnectionRefusedError):
+            conn.close()
+            if time.monotonic() > give_up:
+                raise ModelUnavailable("The built-in AI isn't running right now.")
+            time.sleep(2)
 
 
 def ask_model(problem):
-    if not MODEL.exists():
-        raise ModelUnavailable("The built-in AI isn't on this computer.")
-    try:
-        from llama_cpp import Llama
-    except ImportError:
-        raise ModelUnavailable("The built-in AI isn't installed on this computer.")
-
-    messages = [{"role": "system", "content": SYSTEM}]
-    for asked, answered in EXAMPLES:
-        messages += [{"role": "user", "content": asked}, {"role": "assistant", "content": json.dumps(answered)}]
-    messages.append({"role": "user", "content": question(problem)})
-
-    try:
-        llm = Llama(model_path=str(MODEL), n_ctx=4096, n_threads=max(1, min(8, os.cpu_count() or 2)),
-                    verbose=False)
-        reply = llm.create_chat_completion(
-            messages=messages,
-            # the schema becomes a grammar, so the reply can only be JSON of this shape
-            response_format={"type": "json_object", "schema": SCHEMA},
-            temperature=0.2,
-            max_tokens=300,
-        )
-        answer = json.loads(reply["choices"][0]["message"]["content"])
-    except MemoryError:
-        raise ModelUnavailable("There wasn't enough free memory to run the built-in AI.")
-    except (ValueError, KeyError, IndexError, RuntimeError) as e:
-        raise ModelUnavailable(f"The built-in AI tripped up ({type(e).__name__}).")
-
-    steps = [s.strip() for s in answer.get("steps", []) if isinstance(s, str) and s.strip()][:3]
-    if not answer.get("what", "").strip() or not steps:
-        raise ModelUnavailable("The built-in AI came back with an empty answer.")
-    return {"headline": answer.get("headline", "").strip(), "what": answer["what"].strip(), "steps": steps}
+    with connect() as conn:
+        conn.settimeout(AI_THINKING)
+        try:
+            conn.sendall((json.dumps({"question": question(problem)}) + "\n").encode())
+            reply = json.loads(conn.makefile("rb").readline() or b"null")
+        except socket.timeout:
+            raise ModelUnavailable("The built-in AI took too long to answer.")
+        except (OSError, ValueError):
+            raise ModelUnavailable("The built-in AI stopped partway through.")
+    if not isinstance(reply, dict) or not reply.get("ok"):
+        raise ModelUnavailable((reply or {}).get("error") or "The built-in AI didn't answer.")
+    answer = reply["answer"]
+    # the one thing a crash always means, and the one the model most often forgets
+    if problem["kind"] == "crash" and not re.search(r"\bsaved\b|\bunsaved\b", answer["what"], re.I):
+        answer["what"] = answer["what"].rstrip(". ") + ". Anything you hadn't saved in it may be gone."
+    return answer
 
 
 def explain(problem_id):

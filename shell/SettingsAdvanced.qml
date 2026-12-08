@@ -112,7 +112,7 @@ SettingsPage {
             y: 14
             width: parent.width - 32
             wrapMode: Text.Wrap
-            text: "Each notice has an Explain button. A small AI that lives on this computer reads what went wrong and puts it in plain words. No account, nothing to pay for, and nothing leaves the computer."
+            text: "A small AI that lives on this computer reads what went wrong and tells you in plain words, right in the notice. Explain shows what to try. It starts with the computer, so it's ready when you need it. No account, nothing to pay for, and nothing leaves the computer."
             lineHeight: 1.3
             color: Theme.ink2
             font.family: Theme.font

@@ -1,0 +1,179 @@
+#!/usr/bin/python3 -I
+"""Opaline's built-in AI: a small language model that explains problems.
+
+Started at boot by opaline-ai.service, which the login screen waits for, so
+the model loads while the boot animation plays and every answer after that
+comes quickly. It keeps the model in memory and answers on a socket:
+
+  send     {"question": "..."}                       one line of JSON
+  get      {"ok": true, "answer": {"headline", "what", "steps"}}
+       or  {"ok": false, "error": "..."}
+
+The model is Qwen2.5 1.5B, run by llama.cpp. The service has no network
+access at all, so nothing it's asked about can leave the computer.
+
+The instructions and worked examples below are the same at the start of every
+question, so they're read once while booting and kept; a question then only
+costs its own few lines.
+"""
+
+import json
+import os
+import socket
+import socketserver
+import sys
+import time
+from pathlib import Path
+
+MODEL = Path("/usr/share/opaline/models/qwen2.5-1.5b-instruct-q4_k_m.gguf")
+SOCKET = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/opaline-ai")) / "socket"
+MAX_QUESTION = 4000
+
+SYSTEM = """\
+You explain computer problems to people who aren't technical, on Opaline, a Linux desktop.
+You get one problem the computer caught, and either what Opaline found out about it or what the computer wrote in its log. Explain it like a patient friend who knows computers.
+- Plain words. Never quote the log, never name libraries, files or error codes, never blame the person.
+- Say only what you were told. If it doesn't show why, say it isn't clear.
+- When an app crashes, say that anything not saved in it may be gone, and that the rest of the computer is fine.
+- Steps are things anyone can do: open the app again, restart the computer, check a cable or drive, look for updates in Software. One to three steps.
+- headline: a few words. what: one or two short sentences."""
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "headline": {"type": "string"},
+        "what": {"type": "string"},
+        "steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3},
+    },
+    "required": ["headline", "what", "steps"],
+}
+
+# Worked examples, one of each kind of question. Small models copy the shape of
+# an example far more reliably than they follow rules, so these carry the tone.
+EXAMPLES = [
+    ("The app called Photos crashed.\nWhat Opaline found: it crashed inside the graphics driver, while drawing on the screen.",
+     {"headline": "Photos tripped over the graphics",
+      "what": "Photos closed while drawing on the screen, which points at the graphics driver more than at "
+              "Photos itself. Anything unsaved in it may be gone, but the rest of the computer is fine.",
+      "steps": ["Open Photos again.", "If it keeps happening, restart the computer.",
+                "Look for updates in Software, since graphics fixes come through there."]}),
+    ("The app called Maps crashed.\nWhat Opaline found: it closed suddenly while it was just sitting there, "
+     "and the log doesn't show why.",
+     {"headline": "Maps closed out of the blue",
+      "what": "Maps closed by itself while it was just sitting there, and the computer didn't write down why. "
+              "Anything unsaved in it may be gone, but the rest of the computer is fine.",
+      "steps": ["Open Maps again. A one-off like this usually doesn't come back.",
+                "If it keeps happening, look for updates in Software."]}),
+    ("Network folders stopped working.\nIts log:\nmount-nas.service failed: exit-code.\n"
+     "mount error(113): could not connect to 192.0.2.10: No route to host",
+     {"headline": "Couldn't reach the network folder",
+      "what": "The computer tried to open a shared folder on another device and couldn't find that device "
+              "on the network.",
+      "steps": ["Make sure the other device is turned on.",
+                "Check that this computer is on the same Wi-Fi or network.",
+                "Restart the computer to try again."]}),
+]
+
+
+def log(message):
+    print(f"opaline-ai: {message}", file=sys.stderr, flush=True)
+
+
+def tell_systemd(state):
+    """sd_notify without the library: one datagram to $NOTIFY_SOCKET."""
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+        s.connect(address)
+        s.sendall(state.encode())
+
+
+class Model:
+    def __init__(self):
+        from llama_cpp import Llama, LlamaGrammar
+
+        threads = max(1, min(8, os.cpu_count() or 2))
+        self.llm = Llama(model_path=str(MODEL), n_ctx=4096, n_threads=threads, n_threads_batch=threads,
+                         verbose=False)
+        # the schema becomes a grammar, so a reply can only be JSON of this shape
+        self.grammar = LlamaGrammar.from_json_schema(json.dumps(SCHEMA), verbose=False)
+        self.prefix = [{"role": "system", "content": SYSTEM}]
+        for asked, answered in EXAMPLES:
+            self.prefix += [{"role": "user", "content": asked},
+                            {"role": "assistant", "content": json.dumps(answered)}]
+
+    def warm_up(self):
+        # llama.cpp keeps what it has read and only reads on from where a new
+        # prompt stops matching, so reading the shared start now makes it free later
+        self.llm.create_chat_completion(messages=self.prefix + [{"role": "user", "content": "Ready?"}],
+                                        max_tokens=1)
+
+    def answer(self, question):
+        reply = self.llm.create_chat_completion(
+            messages=self.prefix + [{"role": "user", "content": question}],
+            grammar=self.grammar,
+            temperature=0.2,
+            max_tokens=300,
+        )
+        answer = json.loads(reply["choices"][0]["message"]["content"])
+        steps = [s.strip() for s in answer.get("steps", []) if isinstance(s, str) and s.strip()][:3]
+        what = str(answer.get("what", "")).strip()
+        if not what or not steps:
+            raise ValueError("empty answer")
+        return {"headline": str(answer.get("headline", "")).strip(), "what": what, "steps": steps}
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        try:
+            request = json.loads(self.rfile.readline(MAX_QUESTION * 2))
+            question = str(request["question"]).strip()[:MAX_QUESTION]
+            if not question:
+                raise ValueError("no question")
+        except (ValueError, KeyError, TypeError):
+            return self.reply({"ok": False, "error": "That wasn't a question."})
+        started = time.monotonic()
+        try:
+            reply = {"ok": True, "answer": self.server.model.answer(question)}
+        except MemoryError:
+            reply = {"ok": False, "error": "There wasn't enough free memory to run the built-in AI."}
+        except (ValueError, KeyError, IndexError, RuntimeError) as e:
+            reply = {"ok": False, "error": f"The built-in AI tripped up ({type(e).__name__})."}
+        log(f"answered in {time.monotonic() - started:.1f}s" if reply["ok"] else reply["error"])
+        self.reply(reply)
+
+    def reply(self, reply):
+        try:
+            self.wfile.write((json.dumps(reply) + "\n").encode())
+        except OSError:
+            pass  # whoever asked stopped waiting
+
+
+class Server(socketserver.UnixStreamServer):
+    # one question at a time: the model can only think about one thing anyway
+    def __init__(self, model):
+        SOCKET.unlink(missing_ok=True)
+        super().__init__(str(SOCKET), Handler)
+        os.chmod(SOCKET, 0o666)  # any account on this computer may ask
+        self.model = model
+
+
+def main():
+    if len(sys.argv) > 1:
+        sys.exit(__doc__.split("\n\n")[1])
+    if not MODEL.exists():
+        sys.exit(f"opaline-ai: the model isn't at {MODEL}")
+    started = time.monotonic()
+    model = Model()
+    model.warm_up()
+    log(f"ready in {time.monotonic() - started:.1f}s")
+    with Server(model) as server:
+        tell_systemd("READY=1")
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

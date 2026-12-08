@@ -1,0 +1,39 @@
+# The built-in AI that explains problems (/usr/libexec/opaline/ai).
+#
+# The login screen waits for it, so the model loads while the boot animation
+# plays and answers are quick from the first one. If it fails or takes too
+# long, login goes ahead without it and Explain falls back to Opaline's notes.
+[Unit]
+Description=Built-in AI for explaining problems
+Documentation=file:///usr/share/opaline/README.md
+Before=greetd.service
+ConditionPathExists=/usr/share/opaline/models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/libexec/opaline/ai
+TimeoutStartSec=90
+Restart=on-failure
+RestartSec=10
+# a little behind whatever you're doing while it thinks
+Nice=5
+
+DynamicUser=yes
+RuntimeDirectory=opaline-ai
+RuntimeDirectoryMode=0755
+# no network at all: what it's asked about can't leave the computer
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

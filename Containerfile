@@ -127,7 +127,7 @@ RUN set -eu; \
     fi; \
     systemd-sysusers /usr/lib/sysusers.d/opaline-setup.conf; \
     systemctl enable greetd.service bluetooth.service NetworkManager.service tuned.service tuned-ppd.service cups.socket avahi-daemon.service \
-        opaline-update.timer opaline-update-status.service opaline-hide-boot-menu.service; \
+        opaline-update.timer opaline-update-status.service opaline-hide-boot-menu.service opaline-ai.service; \
     : "bootc's own update timer restarts the computer by itself; ours only downloads"; \
     systemctl mask bootc-fetch-apply-updates.timer; \
     : "the shell is the password prompt now; two agents would fight over it"; \

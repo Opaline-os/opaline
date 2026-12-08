@@ -3,11 +3,14 @@
 
 Most of what lands in the log at "error" level is noise nobody needs to see,
 so this only speaks up for four things: one of your apps crashed, a service
-failed, the disk filled up, or memory ran out and something got closed. Each
-becomes a notice with an Explain button. The details are kept (with your name,
-home folder and computer name taken out) in ~/.local/state/opaline/errors/ for
-/usr/libexec/opaline/explain, which explains them on this computer: nothing
-gets sent anywhere.
+failed, the disk filled up, or memory ran out and something got closed.
+
+The details are kept (with your name, home folder and computer name taken
+out) in ~/.local/state/opaline/errors/, and /usr/libexec/opaline/explain has
+the built-in AI explain them straight away, on this computer: nothing gets
+sent anywhere. The notice then says what happened in the AI's words, and its
+Explain button opens the whole answer. A full disk or running out of memory
+are plain enough that Opaline's own words do.
 
 Run by opaline-error-watch.service in the desktop session. "Tell me when
 something breaks" in Settings > Advanced turns the notices off.
@@ -28,6 +31,8 @@ from pathlib import Path
 COREDUMP = "fc2e22bc6ee647b6b90729ab34a250b1"
 UNIT_FAILED = "d9b373ed55a64feb8242e02dbe79a49c"
 SHELL_DIR = "/usr/share/opaline/shell"
+EXPLAIN = "/usr/libexec/opaline/explain"
+EXPLAIN_WAIT = 300  # past this, the notice goes out in Opaline's own words
 
 HOME = str(Path.home())
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state") / "opaline" / "errors"
@@ -261,10 +266,24 @@ def save(problem):
         old.unlink(missing_ok=True)
 
 
+def wording(problem):
+    """The notice's title and text: the AI's, whenever it can give them."""
+    try:
+        done = subprocess.run([EXPLAIN, problem["id"]], capture_output=True, text=True, timeout=EXPLAIN_WAIT)
+        answer = json.loads(done.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+        print(f"error-watch: couldn't explain {problem['id']}: {e}", file=sys.stderr)
+        return problem["title"], problem["body"]
+    if answer.get("ok") and answer.get("source") == "ai":
+        return answer.get("headline") or problem["title"], answer.get("what") or problem["body"]
+    return problem["title"], problem["body"]
+
+
 def announce(problem):
-    """Shows the notice and waits; if Explain is pressed, opens the explainer card."""
+    """Explains the problem, shows the notice and waits; Explain opens the whole answer."""
+    title, body = wording(problem)
     cmd = ["notify-send", "--app-name=Opaline", "--icon=opaline:alert", "--expire-time=15000",
-           "--action=explain=Explain", "--wait", problem["title"], problem["body"]]
+           "--action=explain=Explain", "--wait", title, body]
     try:
         choice = subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
         if choice == "explain":
