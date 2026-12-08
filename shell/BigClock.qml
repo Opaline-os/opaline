@@ -4,37 +4,52 @@ import QtQuick
 Column {
     id: root
 
-    property bool running: true
+    // a line under the date, like "Good evening, Sam"
+    property string hello: ""
 
     spacing: 2
 
-    Text {
-        id: time
+    Row {
         anchors.horizontalCenter: parent.horizontalCenter
-        color: Theme.ink
-        font.family: Theme.font
-        font.pixelSize: 112
-        font.weight: Font.Light
-        font.letterSpacing: -4
+        spacing: 8
+
+        Text {
+            id: time
+            text: Clock.time
+            color: Theme.ink
+            font.family: Theme.font
+            font.pixelSize: 112
+            font.weight: Font.Light
+            font.letterSpacing: -4
+        }
+        // AM or PM, small and sitting on the baseline
+        Text {
+            visible: Clock.ampm !== ""
+            anchors.baseline: time.baseline
+            text: Clock.ampm
+            color: Theme.ink2
+            font.family: Theme.font
+            font.pixelSize: 28
+            font.weight: Font.DemiBold
+            font.letterSpacing: 1
+        }
     }
     Text {
-        id: date
         anchors.horizontalCenter: parent.horizontalCenter
+        text: Clock.longDate
         color: Theme.ink2
         font.family: Theme.font
         font.pixelSize: 18
         font.weight: Font.DemiBold
     }
-
-    Timer {
-        running: root.running
-        repeat: true
-        triggeredOnStart: true
-        interval: 1000
-        onTriggered: {
-            const now = new Date();
-            time.text = Qt.formatTime(now, Prefs.clock24h ? "HH:mm" : "h:mm");
-            date.text = Qt.formatDate(now, "dddd, MMMM d");
-        }
+    Text {
+        visible: root.hello !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        topPadding: 10
+        text: root.hello
+        color: Theme.ink3
+        font.family: Theme.font
+        font.pixelSize: 15
+        font.weight: Font.DemiBold
     }
 }

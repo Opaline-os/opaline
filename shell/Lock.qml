@@ -92,7 +92,7 @@ Scope {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: parent.height * 0.2 + (1 - scene.shown) * 24
                     opacity: scene.shown
-                    running: lock.locked
+                    hello: Clock.hello(root.displayName.split(" ")[0])
                 }
 
                 property real shown: 0

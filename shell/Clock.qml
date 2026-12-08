@@ -41,10 +41,15 @@ Singleton {
         root.zoneStamp;
         return Qt.formatDateTime(tick.date, "dddd, MMMM d");
     }
-    // a friendly hello for the time of day
+    // "late" is the small hours, when "good evening" would be a stretch
     readonly property string partOfDay: {
         root.zoneStamp;
         const h = tick.date.getHours();
-        return h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : h < 21 ? "evening" : "night";
+        return h < 5 ? "late" : h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";
+    }
+    // "Good evening, Sam", or "Up late, Sam?" after midnight
+    function hello(name) {
+        const who = name ? ", " + name : "";
+        return partOfDay === "late" ? "Up late" + who + "?" : "Good " + partOfDay + who;
     }
 }
