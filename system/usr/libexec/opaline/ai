@@ -5,7 +5,8 @@ Started at boot by opaline-ai.service, which the login screen waits for, so
 the model loads while the boot animation plays and every answer after that
 comes quickly. It keeps the model in memory and answers on a socket:
 
-  send     {"question": "..."}                       one line of JSON
+  send     {"question": "...", "fresh": false}       one line of JSON; fresh
+                                                     asks for different words
   get      {"ok": true, "answer": {"headline", "what", "steps"}}
        or  {"ok": false, "error": "..."}
 
@@ -111,11 +112,13 @@ class Model:
         self.llm.create_chat_completion(messages=self.prefix + [{"role": "user", "content": "Ready?"}],
                                         max_tokens=1)
 
-    def answer(self, question):
+    def answer(self, question, fresh=False):
         reply = self.llm.create_chat_completion(
             messages=self.prefix + [{"role": "user", "content": question}],
             grammar=self.grammar,
-            temperature=0.2,
+            # a second go should actually come out different
+            temperature=0.85 if fresh else 0.2,
+            seed=int(time.time()) if fresh else 1,
             max_tokens=300,
         )
         answer = json.loads(reply["choices"][0]["message"]["content"])
@@ -131,13 +134,14 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             request = json.loads(self.rfile.readline(MAX_QUESTION * 2))
             question = str(request["question"]).strip()[:MAX_QUESTION]
+            fresh = request.get("fresh") is True
             if not question:
                 raise ValueError("no question")
         except (ValueError, KeyError, TypeError):
             return self.reply({"ok": False, "error": "That wasn't a question."})
         started = time.monotonic()
         try:
-            reply = {"ok": True, "answer": self.server.model.answer(question)}
+            reply = {"ok": True, "answer": self.server.model.answer(question, fresh)}
         except MemoryError:
             reply = {"ok": False, "error": "There wasn't enough free memory to run the built-in AI."}
         except (ValueError, KeyError, IndexError, RuntimeError) as e:

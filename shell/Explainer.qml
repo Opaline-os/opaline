@@ -17,6 +17,8 @@ Scope {
     property var answer: null
     property string failure: ""
     property bool copied: false
+    // asking the AI for another go at the same problem
+    property bool rephrasing: false
     readonly property bool fromAi: answer !== null && answer.source === "ai"
 
     function show(id) {
@@ -25,10 +27,21 @@ Scope {
         failure = "";
         copied = false;
         loading = true;
+        rephrasing = false;
         open = true;
         // a second Explain while the first is still thinking replaces it
         helper.running = false;
         helper.command = ["/usr/libexec/opaline/explain", id];
+        helper.running = true;
+    }
+    // a small model sometimes says it clumsily; one tap gets a fresh take
+    function rephrase() {
+        answer = null;
+        failure = "";
+        loading = true;
+        rephrasing = true;
+        helper.running = false;
+        helper.command = ["/usr/libexec/opaline/explain", "--again", problemId];
         helper.running = true;
     }
     function close() {
@@ -101,10 +114,25 @@ Scope {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
         Rectangle {
+            id: backdrop
             anchors.fill: parent
             color: Theme.dark ? Qt.rgba(8 / 255, 12 / 255, 20 / 255, 0.45) : Qt.rgba(22 / 255, 32 / 255, 43 / 255, 0.22)
+            // Tap handlers only grab passively, so a tap on a card button
+            // reaches this one too. Close only for presses that began off the
+            // card, checked at press time: the card can change size mid-tap
+            // (Say it differently shrinks it to the spinner).
             TapHandler {
-                onTapped: root.close()
+                property bool offCard: false
+                onPressedChanged: {
+                    if (pressed) {
+                        const at = card.mapFromItem(backdrop, point.position.x, point.position.y);
+                        offCard = !card.contains(at);
+                    }
+                }
+                onTapped: {
+                    if (offCard)
+                        root.close();
+                }
             }
         }
 
@@ -133,8 +161,6 @@ Scope {
             Glass {
                 anchors.fill: parent
                 radius: 26
-                // swallow taps so clicking the card doesn't count as clicking away
-                TapHandler {}
             }
 
             Flickable {
@@ -164,7 +190,7 @@ Scope {
                     Text {
                         width: parent.width
                         wrapMode: Text.Wrap
-                        text: root.answer ? root.answer.headline : root.failure !== "" ? "Couldn't open this one" : "Taking a look…"
+                        text: root.answer ? root.answer.headline : root.failure !== "" ? "Couldn't open this one" : root.rephrasing ? "Trying different words…" : "Taking a look…"
                         color: Theme.ink
                         font.family: Theme.font
                         font.pixelSize: 20
@@ -182,7 +208,7 @@ Scope {
                             anchors.verticalCenter: parent.verticalCenter
                             width: content.width - 26
                             wrapMode: Text.Wrap
-                            text: "Reading what the computer wrote down. The AI runs right here, so give it a moment."
+                            text: root.rephrasing ? "Same problem, fresh explanation. Just a few seconds." : "Reading what the computer wrote down. The AI runs right here, so give it a moment."
                             color: Theme.ink2
                             font.family: Theme.font
                             font.pixelSize: 13
@@ -274,6 +300,15 @@ Scope {
                     Item {
                         width: parent.width
                         height: 40
+                        PillButton {
+                            visible: root.fromAi
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            primary: false
+                            text: "Say it differently"
+                            implicitWidth: 150
+                            onClicked: root.rephrase()
+                        }
                         Row {
                             id: buttons
                             anchors.right: parent.right

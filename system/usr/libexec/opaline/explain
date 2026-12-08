@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 """Explains a problem error-watch caught, in plain words.
 
-  explain ID    the explanation for ~/.local/state/opaline/errors/ID.json, as JSON
+  explain ID            the explanation for ~/.local/state/opaline/errors/ID.json, as JSON
+  explain --again ID    a fresh explanation of the same problem, in other words
 
 error-watch runs this as soon as something breaks, so the notice itself can
 say what happened; the Explain card runs it again and gets the kept answer.
@@ -140,11 +141,11 @@ def connect():
             time.sleep(2)
 
 
-def ask_model(problem):
+def ask_model(problem, fresh=False):
     with connect() as conn:
         conn.settimeout(AI_THINKING)
         try:
-            conn.sendall((json.dumps({"question": question(problem)}) + "\n").encode())
+            conn.sendall((json.dumps({"question": question(problem), "fresh": fresh}) + "\n").encode())
             reply = json.loads(conn.makefile("rb").readline() or b"null")
         except socket.timeout:
             raise ModelUnavailable("The built-in AI took too long to answer.")
@@ -159,7 +160,7 @@ def ask_model(problem):
     return answer
 
 
-def explain(problem_id):
+def explain(problem_id, again=False):
     if not re.fullmatch(r"[A-Za-z0-9-]+", problem_id):
         return {"ok": False, "problem": "That isn't a problem this computer caught."}
     path = STATE / (problem_id + ".json")
@@ -170,11 +171,11 @@ def explain(problem_id):
 
     answer, complete = notes(problem)
     source, hint = "notes", ""
-    if "answer" in problem:
+    if "answer" in problem and not again:
         answer, source = problem["answer"], "ai"
     elif not complete:
         try:
-            answer, source = ask_model(problem), "ai"
+            answer, source = ask_model(problem, fresh=again), "ai"
             problem["answer"] = answer
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(problem, indent=2))
@@ -197,6 +198,8 @@ def explain(problem_id):
 def main(args):
     if len(args) == 1 and not args[0].startswith("-"):
         print(json.dumps(explain(args[0])))
+    elif len(args) == 2 and args[0] == "--again":
+        print(json.dumps(explain(args[1], again=True)))
     else:
         sys.exit(__doc__.split("\n\n")[1])
 
