@@ -46,6 +46,48 @@ SettingsPage {
             height: 84
             sourceSize: Qt.size(168, 168)
             source: "assets/mark.svg"
+
+            // tap it: it hops. Tap it seven times: it says something.
+            property int taps: 0
+            property real hop: 0
+            transform: Translate {
+                y: -mark.hop
+            }
+            rotation: mark.taps % 2 ? -6 : 0
+            Behavior on rotation {
+                SpringAnimation {
+                    spring: 4
+                    damping: 0.18
+                }
+            }
+            SequentialAnimation {
+                id: hopping
+                NumberAnimation {
+                    target: mark
+                    property: "hop"
+                    to: 16
+                    duration: 120
+                    easing.type: Easing.OutQuad
+                }
+                NumberAnimation {
+                    target: mark
+                    property: "hop"
+                    to: 0
+                    duration: 420
+                    easing.type: Easing.OutBounce
+                }
+            }
+            // presses, not clicks: a fast double-click still counts as two
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onPressed: {
+                    mark.taps += 1;
+                    hopping.restart();
+                    if (mark.taps === 7)
+                        Sounds.play("complete");
+                }
+            }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -61,7 +103,7 @@ SettingsPage {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            text: page.info.version ? "Version " + page.info.version + "  ·  new updates every Monday" : ""
+            text: mark.taps >= 7 ? ["You found the secret. There's no prize, but you're great.", "Still here? Go make something.", "Okay, the panes are getting dizzy."][Math.min(2, Math.floor((mark.taps - 7) / 4))] : page.info.version ? "Version " + page.info.version + "  ·  new updates every Monday" : ""
             color: Theme.ink2
             font.family: Theme.font
             font.pixelSize: 12

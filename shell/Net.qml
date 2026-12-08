@@ -23,6 +23,44 @@ Singleton {
         Networking.wifiEnabled = !Networking.wifiEnabled;
     }
 
+    // Losing Wi-Fi is worth a word, but only once it has really gone: hopping
+    // between access points drops it for a second or two, and switching Wi-Fi
+    // off yourself isn't news. Coming back gets a word too, after a real drop.
+    readonly property bool onWifi: !wired && wifi !== null && wifi.connected
+    property string lastName: ""
+    property string lostName: ""
+    property bool saidLost: false
+    // remember the name while we have it: wifiNetwork is null once it's gone
+    onWifiNetworkChanged: if (wifiNetwork) lastName = wifiNetwork.name
+    onOnWifiChanged: {
+        if (Prefs.greeter || onWifi || wired || !wifiOn)
+            return;
+        lostName = lastName;
+        dropped.restart();
+    }
+    onOnlineChanged: {
+        if (!online)
+            return;
+        dropped.stop();
+        if (saidLost) {
+            saidLost = false;
+            notify("wifi", "Back online", wired ? "Connected by cable." : wifiNetwork ? "Connected to " + wifiNetwork.name + " again." : "The internet's back.");
+        }
+    }
+    Timer {
+        id: dropped
+        interval: 8000
+        onTriggered: {
+            if (root.online || !root.wifiOn)
+                return;
+            root.saidLost = true;
+            root.notify("wifiOff", "Wi-Fi dropped", (root.lostName ? "Lost the connection to " + root.lostName + "." : "Lost the Wi-Fi connection.") + " Opaline will hop back on as soon as it can.");
+        }
+    }
+    function notify(icon, title, body) {
+        Quickshell.execDetached(["notify-send", "-a", "Opaline", "-i", "opaline:" + icon, title, body]);
+    }
+
     Process {
         id: devices
         running: true

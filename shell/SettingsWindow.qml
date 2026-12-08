@@ -19,9 +19,9 @@ Scope {
         {
             title: "Make it yours",
             pages: [
-                { key: "appearance", label: "Appearance", icon: Icons.palette, file: "SettingsAppearance.qml", words: "dark light mode accent color colour wallpaper background transparency theme" },
-                { key: "desktop", label: "Desktop and dock", icon: Icons.widgets, file: "SettingsDesktop.qml", words: "widgets clock date weather taskbar dock arrange tile windows" },
-                { key: "display", label: "Displays", icon: Icons.display, file: "SettingsDisplay.qml", words: "screen monitor resolution scale size night light" },
+                { key: "appearance", label: "Appearance", icon: Icons.palette, file: "SettingsAppearance.qml", words: "dark light mode night accent color colour wallpaper background transparency theme" },
+                { key: "desktop", label: "Desktop and dock", icon: Icons.widgets, file: "SettingsDesktop.qml", words: "widgets clock date weather taskbar dock size bigger smaller arrange tile windows" },
+                { key: "display", label: "Displays", icon: Icons.display, file: "SettingsDisplay.qml", words: "screen monitor resolution scale size zoom blurry sharp 4k retina night light warm orange blue" },
                 { key: "sound", label: "Sound", icon: Icons.volume, file: "SettingsSound.qml", words: "volume speakers microphone output input audio ui sounds" },
                 { key: "notifications", label: "Notifications", icon: Icons.bell, file: "SettingsNotifications.qml", words: "do not disturb alerts history" }
             ]
@@ -29,7 +29,7 @@ Scope {
         {
             title: "Devices",
             pages: [
-                { key: "mouse", label: "Mouse and touchpad", icon: Icons.mouse, file: "SettingsMouse.qml", words: "pointer cursor speed scroll smooth natural trackpad tap click left handed" },
+                { key: "mouse", label: "Mouse and touchpad", icon: Icons.mouse, file: "SettingsMouse.qml", words: "pointer cursor arrow size bigger smaller speed scroll smooth natural trackpad tap click left handed" },
                 { key: "keyboard", label: "Keyboard", icon: Icons.keyboard, file: "SettingsKeyboard.qml", words: "layout repeat typing language" },
                 { key: "power", label: "Power", icon: Icons.bolt, file: "SettingsPower.qml", words: "battery sleep lock saver performance" },
                 { key: "printers", label: "Printers", icon: Icons.printer, file: "SettingsPrinters.qml", words: "print scanner" }
