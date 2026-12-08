@@ -117,7 +117,7 @@ class Model:
             messages=self.prefix + [{"role": "user", "content": question}],
             grammar=self.grammar,
             # a second go should actually come out different
-            temperature=0.85 if fresh else 0.2,
+            temperature=0.6 if fresh else 0.2,
             seed=int(time.time()) if fresh else 1,
             max_tokens=300,
         )
