@@ -22,6 +22,10 @@ RUN set -eux; \
     kver="$(ls /usr/lib/modules | head -1)"; \
     mkdir -p /var/roothome; \
     dracut --force --no-hostonly "/usr/lib/modules/$kver/initramfs.img" "$kver"; \
+    : "the AI model is 1.1 GB that barely compresses, and without it the ISO fits"; \
+    : "GitHub's 2 GB limit. Installs still get it: they come from the full image."; \
+    : "opaline-ai skips itself when the model is missing and Explain uses the notes."; \
+    rm -rf /usr/share/opaline/models; \
     : "an x86_64 build through Rosetta leaves its cache here"; \
     rm -rf /var/roothome/.cache /var/tmp/* /tmp/*
 

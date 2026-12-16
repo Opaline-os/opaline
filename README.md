@@ -160,6 +160,8 @@ laptop needs Wi-Fi or a cable; the installer asks you to get online first if
 you aren't. That's what gets them under GitHub's 2 GB file limit, and every
 install gets the newest version. An ISO you build yourself carries Opaline on
 the stick instead (about 4.5 GB) and installs with no internet at all.
+The live session itself leaves out the AI model to save space, so Explain
+there shows Opaline's own notes; the installed system has the model.
 
 Flash it to a USB stick with [Fedora Media Writer](https://fedoraproject.org/workstation/download)
 or balenaEtcher and boot from it (usually F12, F2 or Esc at power-on). It's
