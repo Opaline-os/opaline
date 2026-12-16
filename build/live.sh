@@ -6,7 +6,8 @@
 #
 # The stick carries Opaline with it (about 4.5 GB), so installing needs no
 # internet. ONLINE=1 leaves that out and has the installer download it instead
-# (about 1.8 GB), which is what releases do to fit GitHub's 2 GB file limit.
+# (and the AI model, to save space), which is what releases do to fit under
+# GitHub's 2 GB file limit.
 #
 # TEST=1 makes a test build (-test in the name) the builder's SSH key can log
 # into as liveuser, for poking at it while testing. Don't hand those out.
