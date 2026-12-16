@@ -79,7 +79,12 @@ mode=(-display cocoa)
 [[ "${1:-}" == --headless ]] && mode=(-display none -daemonize)
 
 if [[ "$arch" == x86_64 ]]; then
-  machine=(qemu-system-x86_64 -machine q35 -accel tcg,thread=multi -cpu max -bios "$QEMU_SHARE/edk2-x86_64-code.fd")
+  # newer QEMU won't take split edk2 firmware through -bios on x86, so it goes
+  # in as flash: the code read-only, plus this run's own copy of the variables
+  cp "$QEMU_SHARE/edk2-i386-vars.fd" "$OUT/$NAME-vars.fd"
+  machine=(qemu-system-x86_64 -machine q35 -accel tcg,thread=multi -cpu max
+           -drive if=pflash,format=raw,readonly=on,file="$QEMU_SHARE/edk2-x86_64-code.fd"
+           -drive if=pflash,format=raw,file="$OUT/$NAME-vars.fd")
 else
   machine=(qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -bios "$QEMU_SHARE/edk2-aarch64-code.fd")
 fi

@@ -7,6 +7,9 @@
 #   build/release.sh                             version is today's date
 #   OPALINE_VERSION=2026.12.07 build/release.sh  name it after the Monday it ships
 #   ARCHES=x86_64 build/release.sh               just one architecture
+#   REUSE_ISOS=1 build/release.sh                finish a run that stopped late
+#                                                (say at the private-package step)
+#                                                without rebuilding the ISOs
 #
 # Needs gh logged in with permission to push images:
 #   gh auth login --scopes write:packages
@@ -23,6 +26,27 @@ version="${OPALINE_VERSION:-$(date +%Y.%m.%d)}"
 max_bytes=$((2 * 1024 * 1024 * 1024 - 1))
 
 die() { echo "release.sh: $*" >&2; exit 1; }
+
+# the system image each architecture's ISO installs, in the builder's storage
+local_image() { if [[ "$1" == x86_64 ]]; then echo localhost/opaline:latest-x86_64; else echo localhost/opaline:latest; fi; }
+image_id() { "$VM" ssh "sudo podman image inspect --format '{{.Id}}' $(local_image "$1")"; }
+
+# REUSE_ISOS=1 takes an ISO from an earlier run of this version, but only if
+# the builder still holds the exact image it was built with and nothing that
+# goes into the image has changed since. Anything unexpected means a rebuild.
+reusable() {
+  local arch="$1" stamp="out/opaline-live-$1.iso.built" v commit id
+  [[ -f "out/opaline-live-$arch.iso" && -f "$stamp" ]] || return 1
+  read -r v commit id < "$stamp" || return 1
+  [[ "$v" == "$version" && -n "$id" ]] || return 1
+  git cat-file -e "$commit^{commit}" 2>/dev/null || return 1
+  [[ "$(image_id "$arch" 2>/dev/null)" == "$id" ]] || return 1
+  # everything that changed since has to be outside the image (no grep -q: see the scopes check)
+  local changed
+  changed="$(git diff --name-only "$commit" HEAD |
+    grep -vE '^(site/|README\.md$|build/(release|run|utm|smoke|smoke-setup|check)\.sh$|build/qmp\.py$)' || true)"
+  [[ -z "$changed" ]]
+}
 
 [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || die "OPALINE_VERSION '$version' has odd characters in it"
 for arch in $ARCHES; do
@@ -55,9 +79,17 @@ isos=()
 for arch in $ARCHES; do
   echo
   echo "=== $arch"
-  # ONLINE: the installer downloads the system, so the ISO fits on a release
-  ARCH="$arch" ONLINE=1 OPALINE_VERSION="$version" OPALINE_IMAGE="$image:latest" "$ROOT/build/live.sh"
   iso="out/opaline-live-$arch.iso"
+  if [[ "${REUSE_ISOS:-}" == 1 ]] && reusable "$arch"; then
+    echo "reusing $iso from $(cut -d' ' -f2 "$iso.built" | cut -c1-7), built for $version"
+  else
+    [[ "${REUSE_ISOS:-}" == 1 ]] && echo "can't reuse $iso (missing, another version, or the system changed since), building it"
+    rm -f "$iso.built"
+    # ONLINE: the installer downloads the system, so the ISO fits on a release
+    ARCH="$arch" ONLINE=1 OPALINE_VERSION="$version" OPALINE_IMAGE="$image:latest" "$ROOT/build/live.sh"
+    built_id="$(image_id "$arch")"
+    echo "$version $(git rev-parse HEAD) $built_id" > "$iso.built"
+  fi
   size="$(stat -f %z "$iso")"
   ((size <= max_bytes)) || die "$iso is $((size / 1024 / 1024)) MB, over GitHub's 2 GB limit for release files"
   isos+=("$iso")
@@ -69,9 +101,7 @@ echo "pushing the system to $image"
 gh auth token | "$VM" ssh "sudo podman login ghcr.io --username $owner --password-stdin >/dev/null"
 trap '"$VM" ssh "sudo podman logout ghcr.io" >/dev/null 2>&1 || true' EXIT
 images=""
-for arch in $ARCHES; do
-  if [[ "$arch" == x86_64 ]]; then images+=" localhost/opaline:latest-x86_64"; else images+=" localhost/opaline:latest"; fi
-done
+for arch in $ARCHES; do images+=" $(local_image "$arch")"; done
 "$VM" ssh "set -e
   sudo podman manifest rm opaline-release >/dev/null 2>&1 || true
   sudo podman manifest create opaline-release >/dev/null
@@ -94,7 +124,7 @@ until public; do
   echo "The image is private, so installers can't download it. Make it public (once, ever):"
   echo "  https://github.com/users/$owner/packages/container/opaline/settings"
   echo "  -> Danger Zone -> Change visibility -> Public"
-  [[ -t 0 ]] || die "run this again once it's public"
+  [[ -t 0 ]] || die "run this again once it's public (REUSE_ISOS=1 skips rebuilding the ISOs)"
   read -r -p "Press Enter once it's public... "
 done
 

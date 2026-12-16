@@ -219,7 +219,8 @@ is what installed computers update from), and makes a GitHub release with
 both ISOs and their checksums. It refuses to run with uncommitted changes, so
 a release is always exactly what's in git. The very first time, GitHub makes
 the image private; the script stops and gives you the link to flip it to
-public.
+public. Then run it again with `REUSE_ISOS=1` in front, which skips the hour
+of building as long as nothing that goes into the system changed since.
 
 ## Testing it
 
