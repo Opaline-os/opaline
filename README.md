@@ -9,6 +9,13 @@ controls and pinned apps along the bottom, and everything else one key away.
 
 Named after opal glass, the milky, slightly see-through kind. That's the look.
 
+<picture>
+  <source srcset="site/img/hero-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="site/img/hero-light.webp" width="800" alt="The Opaline desktop: a big clock and the weather in the top corner, the Music app playing Night Ferry by Low Tide Radio, and the dock along the bottom showing what's playing.">
+</picture>
+
+**[Download the latest release](../../releases/latest)**, free, with a new version every Monday.
+
 ## Yes, it's vibe coded
 
 Nearly all the code in here was written by an AI (Claude) while I steered: I
