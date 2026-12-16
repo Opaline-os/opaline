@@ -276,7 +276,7 @@ footer img{width:24px;height:24px}
       }
       const iso = (release.assets || []).find(a => /x86_64\.iso$/.test(a.name));
       const when = new Date(release.published_at).toLocaleDateString(undefined, {month: "long", day: "numeric"});
-      get.textContent = "Get Opaline " + release.tag_name;
+      get.textContent = "Get Opaline " + release.tag_name.replace(/^v/, "");
       if (iso) {
         get.href = iso.browser_download_url;
         rel.textContent = "x86_64, " + Math.round(iso.size / 1048576) + " MB, out " + when + ". ARM and checksums are on the release page.";
