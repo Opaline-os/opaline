@@ -66,15 +66,17 @@ ARG HYPRLAND_NEVR=hyprland-0.57.2-4.fc45
 COPY system/etc/yum.repos.d/hyprland-sdegler.repo /etc/yum.repos.d/
 COPY patches/hyprland/ /patches/
 # bsdtar unpacks the source: the x86_64 build runs under Rosetta, where GNU
-# tar 1.35 gets "Function not implemented" on every file it extracts
+# tar 1.35 gets "Function not implemented" on every file it extracts. It has to
+# be a macro file: rpmuncompress reads those and ignores rpmbuild --define.
 RUN dnf -y install --setopt=install_weak_deps=False rpm-build dnf-plugins-core patch bsdtar \
+ && echo '%__tar /usr/bin/bsdtar' > /etc/rpm/macros.bsdtar \
  && dnf -y download --source "$HYPRLAND_NEVR" \
  && rpm -i hyprland-*.src.rpm \
  && cd /root/rpmbuild/SPECS \
  && sed -i -e 's/^Release:.*/Release:        4.opaline1%{?dist}/' \
            -e '/^%autosetup/a for p in /patches/*.patch; do patch -p1 --fuzz=0 -i "$p" || exit 1; done' hyprland.spec \
  && dnf -y builddep hyprland.spec \
- && rpmbuild -bb --nocheck --define '__tar /usr/bin/bsdtar' hyprland.spec \
+ && rpmbuild -bb --nocheck hyprland.spec \
  && mkdir /rpms && cp /root/rpmbuild/RPMS/*/hyprland-[0-9]*.rpm /rpms/ \
  && ls /rpms
 
