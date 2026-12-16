@@ -69,7 +69,9 @@ repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 owner="$(gh api user -q .login | tr '[:upper:]' '[:lower:]')"
 image="ghcr.io/$owner/opaline"
 tag="v$version"
-gh release view "$tag" --repo "$repo" >/dev/null 2>&1 && die "$tag is already out; pick another OPALINE_VERSION"
+# a draft is a run that stopped partway, and gets picked up below; a published one is done
+draft="$(gh release view "$tag" --repo "$repo" --json isDraft -q .isDraft 2>/dev/null || true)"
+[[ "$draft" != false ]] || die "$tag is already out; pick another OPALINE_VERSION"
 
 echo "releasing Opaline $version ($ARCHES) to $image and github.com/$repo"
 git push origin HEAD
@@ -146,8 +148,27 @@ Already running Opaline? You'll get this one on its own, through Settings > Upda
 To check the download: \`shasum -a 256 -c SHA256SUMS\` (or \`sha256sum -c SHA256SUMS\` on Linux).
 EOF
 )"
-gh release create "$tag" "${isos[@]}" out/SHA256SUMS --repo "$repo" \
+# A draft first, then each file on its own: a connection that drops halfway
+# through a 2 GB upload costs that one file, not the whole release. Nobody sees
+# it until every file is there. Running this again picks up a stopped draft.
+[[ "$draft" == true ]] || gh release create "$tag" --repo "$repo" --draft \
   --target "$(git rev-parse HEAD)" --title "Opaline $version" --notes "$notes"
+for file in "${isos[@]}" out/SHA256SUMS; do
+  name="$(basename "$file")"
+  size="$(stat -f %z "$file")"
+  if [[ "$(gh release view "$tag" --repo "$repo" --json assets -q ".assets[] | select(.name == \"$name\") | .size" 2>/dev/null)" == "$size" ]]; then
+    echo "$name is already up"
+    continue
+  fi
+  for try in 1 2 3 4 5; do
+    echo "uploading $name ($((size / 1024 / 1024)) MB)"
+    gh release upload "$tag" "$file" --repo "$repo" --clobber && break
+    ((try < 5)) || die "couldn't upload $name in 5 tries; run this again and it'll carry on from here"
+    echo "the upload dropped; trying again in a minute"
+    sleep 60
+  done
+done
+gh release edit "$tag" --repo "$repo" --draft=false --latest
 
 echo
 echo "out: https://github.com/$repo/releases/tag/$tag"
