@@ -82,7 +82,9 @@ if [[ "$arch" == x86_64 ]]; then
   # newer QEMU won't take split edk2 firmware through -bios on x86, so it goes
   # in as flash: the code read-only, plus this run's own copy of the variables
   cp "$QEMU_SHARE/edk2-i386-vars.fd" "$OUT/$NAME-vars.fd"
-  machine=(qemu-system-x86_64 -machine q35 -accel tcg,thread=multi -cpu max
+  # -vga none: q35 adds a VGA card of its own otherwise, which is what the
+  # window and screenshots show, while Opaline draws on the virtio GPU
+  machine=(qemu-system-x86_64 -machine q35 -vga none -accel tcg,thread=multi -cpu max
            -drive if=pflash,format=raw,readonly=on,file="$QEMU_SHARE/edk2-x86_64-code.fd"
            -drive if=pflash,format=raw,file="$OUT/$NAME-vars.fd")
 else
