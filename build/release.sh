@@ -33,8 +33,9 @@ done
 command -v gh >/dev/null || die "needs the GitHub CLI: brew install gh"
 [[ "$BUILDER" != rosetta ]] || command -v vfkit >/dev/null || die "needs vfkit for the Rosetta builder: brew install vfkit (or BUILDER=qemu, which is much slower)"
 gh auth status >/dev/null 2>&1 || die "gh isn't logged in: gh auth login --scopes write:packages"
-gh api -i user 2>/dev/null | grep -qi '^x-oauth-scopes:.*write:packages' ||
-  die "gh can't push images yet: gh auth refresh --scopes write:packages"
+# read the headers first: grep -q quitting early would SIGPIPE gh, and pipefail calls that a failure
+scopes="$(gh api -i user 2>/dev/null | grep -i '^x-oauth-scopes:' || true)"
+[[ "$scopes" == *write:packages* ]] || die "gh can't push images yet: gh auth refresh --scopes write:packages"
 
 cd "$ROOT"
 [[ -z "$(git status --porcelain)" ]] || die "there are uncommitted changes; a release should be exactly what's committed"
