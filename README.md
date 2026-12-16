@@ -110,6 +110,7 @@ system/                files dropped into / (Hyprland config, session, defaults)
 art/                   wallpaper, cursor, sound and avatar generators, run at build time
 live/                  the live USB: installer session on top of the OS
 build/                 scripts to build and test on a Mac
+site/                  the website: one static page, no build step (preview with `python3 -m http.server -d site`)
 ../mockup/             desktop-light.html is the design everything matches
 ```
 

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="32 32 192 192" fill="none">
+  <!-- Opaline, "Split Pane": two panes hooked into each other. Drawn in Figma.
+       The ids matter: art/bootsplash.py pulls the two panes apart for the boot
+       screen, and art/fastfetch_logo.py reads the outlines. -->
+  <defs>
+    <linearGradient id="pane-a" x1="53" y1="46" x2="149" y2="166" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B7DCEB"/>
+      <stop offset="0.52" stop-color="#83B5D0"/>
+      <stop offset="1" stop-color="#6086AA"/>
+    </linearGradient>
+    <linearGradient id="pane-b" x1="114" y1="125" x2="177" y2="210" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#91C7DB"/>
+      <stop offset="1" stop-color="#59769D"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="47" y1="47" x2="160" y2="174" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D4F9FC"/>
+      <stop offset="1" stop-color="#A7E3EE" stop-opacity="0.55"/>
+    </linearGradient>
+  </defs>
+  <g id="a">
+    <path id="a-body" d="M50 46H151C152.333 46 153.667 46.6667 155 48L178 71C179.333 72.3333 180 74 180 76V101C180 103.667 178.667 105 176 105H116C113.333 105 112 106.333 112 109V157C112 159.667 110.667 161 108 161H50C47.3333 161 46 159.667 46 157V50C46 47.3333 47.3333 46 50 46Z" fill="url(#pane-a)"/>
+    <path d="M48 155V51C48 49 49 48 51 48H151C152.333 48 153.333 48.6667 154 50L177 73M178 102H115C111.667 102 110 104 110 108V156" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="url(#shine)"/>
+  </g>
+  <g id="b">
+    <path id="b-body" d="M83 143H92C94.6667 143 96 144.333 96 147V175C96 177.667 97.3333 179 100 179H128C130.667 179 132 177.667 132 175V128C132 125.333 133.333 124 136 124H206C208.667 124 210 125.333 210 128V182C210 183.333 209.333 184.667 208 186L186 208C184.667 209.333 183 210 181 210H83C80.3333 210 79 208.667 79 206V147C79 144.333 80.3333 143 83 143Z" fill="url(#pane-b)"/>
+    <path d="M98 181H129C132.333 181 134 179.333 134 176V129C134 127 135 126 137 126H205M81 204V164" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="url(#shine)"/>
+  </g>
+  <g id="joint">
+    <path d="M83 143H92C94.6667 143 96 144.333 96 147V161H79V147C79 144.333 80.3333 143 83 143Z" fill="#606E99" fill-opacity="0.82"/>
+    <path d="M81 158V148C81 146 82 145 84 145H91" stroke-width="2" stroke-linecap="round" stroke="#B5E5ED"/>
+  </g>
+</svg>

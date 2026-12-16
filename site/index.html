@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opaline</title>
+<meta name="claude:search" content="The website for Opaline, a Linux desktop made of frosted glass on top of Fedora. A light, airy landing page with real screenshots of the desktop, its weather and music apps, a download button for the ISO and install steps. Like a product page for an operating system.">
+<meta name="description" content="Opaline is a Linux desktop made of glass. Fedora underneath, a frosted desktop on top, and every picture in it drawn by code.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1118" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Opaline: a Linux desktop made of glass">
+<meta property="og:description" content="Fedora underneath, a frosted desktop on top. Weather that rains on its own icons, music that takes the color of the album, and a computer that explains its own problems.">
+<meta property="og:image" content="img/og.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/PlusJakartaSans-VF.ttf" as="font" type="font/ttf" crossorigin>
+<style>
+@font-face{font-family:"Plus Jakarta Sans";src:url(fonts/PlusJakartaSans-VF.ttf) format("truetype");font-weight:200 800;font-display:swap}
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f7fb,#0c1118);--card:light-dark(#ffffff,#151c26);--ink:light-dark(#121a24,#e9eef5);
+--ink2:light-dark(#4a5868,#a3b1c2);--line:light-dark(#dde4ee,#232d3a);--accent:light-dark(#1a6fd8,#5aa2ff);
+--on-accent:light-dark(#ffffff,#06101d);--wave:light-dark(#cfe6fb,#12304f);--glow:light-dark(#1f4f8a55,#000000cc);--shadow:0 30px 80px -30px var(--glow)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+img{max-width:100%;height:auto;display:block}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:12px}
+h1,h2,h3{line-height:1.08;letter-spacing:-.025em;margin:0;font-weight:800;text-wrap:balance}
+h1{font-size:clamp(38px,6.4vw,76px)}
+h2{font-size:clamp(30px,4vw,48px)}
+h3{font-size:20px;letter-spacing:-.01em}
+p{margin:0}
+.wrap{width:min(1180px,100% - 2*max(5vw,16px));margin-inline:auto}
+.skip{position:absolute;left:16px;top:-80px;background:var(--accent);color:var(--on-accent);padding:10px 16px;border-radius:10px;z-index:9}
+.skip:focus{top:12px}
+
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:20px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:800;font-size:20px;letter-spacing:-.02em}
+.brand img{width:34px;height:34px}
+nav{display:flex;gap:4px}
+nav a{color:var(--ink2);text-decoration:none;font-weight:700;font-size:15px;padding:10px 12px;border-radius:10px;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
+
+/* the hero sits on the same soft wave as the wallpaper */
+.hero{position:relative;padding-block:clamp(28px,6vw,72px) 0;isolation:isolate;overflow-x:clip}
+.hero::before{content:"";position:absolute;inset:-160px -20vw 18% -20vw;z-index:-1;
+background:radial-gradient(60% 50% at 70% 40%,var(--wave),transparent 70%),radial-gradient(40% 40% at 15% 70%,color-mix(in srgb,var(--wave) 70%,transparent),transparent 70%)}
+.intro{display:grid;gap:22px;max-width:820px}
+.mark{width:84px;height:84px;overflow:visible}
+.mark g{transform-box:view-box;transform-origin:128px 128px}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink2);max-width:640px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 24px;border-radius:999px;font:inherit;font-weight:800;font-size:16px;text-decoration:none;border:0;cursor:pointer;transition:transform .25s cubic-bezier(.34,1.56,.64,1),background .2s}
+.btn:hover{transform:translateY(-2px) scale(1.02)}
+.btn:active{transform:scale(.97)}
+.go{background:var(--accent);color:var(--on-accent)}
+.quiet{background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink)}
+.rel{font-size:14px;color:var(--ink2);min-height:1.6em}
+.shot{margin-top:clamp(36px,5vw,64px);border-radius:clamp(12px,1.6vw,22px);overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--line);background:var(--card)}
+
+section{padding-block:clamp(56px,9vw,120px)}
+.row{display:grid;gap:clamp(24px,4vw,56px);align-items:center}
+@media(min-width:860px){.row{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}.row.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}.row.flip .words{order:2}}
+.words{display:grid;gap:16px;align-content:center}
+.words p{color:var(--ink2);max-width:46ch}
+.pic{border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--line)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.pair figure{margin:0;display:grid;gap:8px}
+figcaption{font-size:14px;color:var(--ink2)}
+@media(max-width:560px){.pair{grid-template-columns:minmax(0,1fr)}nav a{padding:10px 8px;font-size:14px}nav a[href="#tour"]{display:none}}
+
+.under{background:var(--card);border-block:1px solid var(--line)}
+.facts{display:grid;gap:28px;margin-top:40px}
+@media(min-width:760px){.facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.facts div{display:grid;gap:8px;align-content:start}
+.facts strong{font-size:clamp(24px,2.6vw,30px);letter-spacing:-.02em;line-height:1.15}
+.facts p{color:var(--ink2)}
+
+/* every bad landing page has one of these */
+.logos{display:flex;flex-wrap:wrap;gap:clamp(20px,4vw,48px);align-items:center;justify-content:center;margin-top:36px;color:var(--ink2)}
+.logos span{font-size:clamp(18px,2.2vw,24px);white-space:nowrap;opacity:.85}
+.l1{font-family:Georgia,"Times New Roman",serif;font-style:italic}
+.l2{font-weight:800;letter-spacing:.12em;font-size:clamp(14px,1.6vw,17px)!important}
+.l3{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:clamp(15px,1.8vw,19px)!important}
+.l4{font-weight:300;letter-spacing:-.04em}
+.l5{font-weight:800;font-style:italic;letter-spacing:-.03em}
+.fine{margin:28px auto 0;max-width:60ch;text-align:center;font-size:15px;color:var(--ink2)}
+.center{text-align:center}
+
+.honest{display:grid;gap:20px;max-width:760px}
+.honest p{font-size:clamp(18px,2vw,20px);color:var(--ink2)}
+.honest p:first-of-type{color:var(--ink)}
+
+.steps{display:grid;gap:18px;margin:36px 0 0;padding:0;list-style:none;counter-reset:s}
+@media(min-width:860px){.steps{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.steps li{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px;display:grid;gap:10px;align-content:start;counter-increment:s}
+.steps li::before{content:counter(s);width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font-weight:800;font-size:15px}
+.steps p{color:var(--ink2);font-size:16px}
+.note{margin-top:24px;color:var(--ink2);font-size:15px;max-width:70ch}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:color-mix(in srgb,var(--ink) 7%,transparent);padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
+
+footer{padding-block:40px 56px;border-top:1px solid var(--line);color:var(--ink2);font-size:15px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between;align-items:center}
+footer img{width:24px;height:24px}
+.sign{display:flex;gap:10px;align-items:center}
+
+@media(prefers-reduced-motion:no-preference){
+  .mark #a{animation:pane-a 1.6s cubic-bezier(.34,1.56,.64,1) .2s both}
+  .mark #b{animation:pane-b 1.6s cubic-bezier(.34,1.56,.64,1) .2s both}
+  .mark #joint{animation:joint 1.6s ease .2s both}
+}
+@keyframes pane-a{0%{transform:translate(-22px,-18px) rotate(-14deg);opacity:0}45%{transform:translate(-14px,-12px) rotate(-8deg);opacity:1}100%{transform:none}}
+@keyframes pane-b{0%{transform:translate(22px,18px) rotate(14deg);opacity:0}45%{transform:translate(14px,12px) rotate(8deg);opacity:1}100%{transform:none}}
+@keyframes joint{0%,60%{opacity:0}100%{opacity:1}}
+@media(prefers-contrast:more){:root{--ink2:var(--ink);--line:var(--ink2)}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the good part</a>
+
+<div class="wrap">
+  <header>
+    <a class="brand" href="#top" aria-label="Opaline home"><img src="mark.svg" alt="" width="34" height="34">Opaline</a>
+    <nav aria-label="Main">
+      <a href="#tour">What's in it</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/Opaline-os/opaline">GitHub</a>
+    </nav>
+  </header>
+</div>
+
+<main id="main">
+  <div class="hero" id="top">
+    <div class="wrap">
+      <div class="intro">
+        <svg class="mark" viewBox="32 32 192 192" role="img" aria-label="Opaline logo: two glass panes hooked into each other">
+          <defs>
+            <linearGradient id="pa" x1="53" y1="46" x2="149" y2="166" gradientUnits="userSpaceOnUse"><stop stop-color="#B7DCEB"/><stop offset=".52" stop-color="#83B5D0"/><stop offset="1" stop-color="#6086AA"/></linearGradient>
+            <linearGradient id="pb" x1="114" y1="125" x2="177" y2="210" gradientUnits="userSpaceOnUse"><stop stop-color="#91C7DB"/><stop offset="1" stop-color="#59769D"/></linearGradient>
+            <linearGradient id="sh" x1="47" y1="47" x2="160" y2="174" gradientUnits="userSpaceOnUse"><stop stop-color="#D4F9FC"/><stop offset="1" stop-color="#A7E3EE" stop-opacity=".55"/></linearGradient>
+          </defs>
+          <g id="a">
+            <path d="M50 46H151C152.333 46 153.667 46.6667 155 48L178 71C179.333 72.3333 180 74 180 76V101C180 103.667 178.667 105 176 105H116C113.333 105 112 106.333 112 109V157C112 159.667 110.667 161 108 161H50C47.3333 161 46 159.667 46 157V50C46 47.3333 47.3333 46 50 46Z" fill="url(#pa)"/>
+            <path d="M48 155V51C48 49 49 48 51 48H151C152.333 48 153.333 48.6667 154 50L177 73M178 102H115C111.667 102 110 104 110 108V156" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="url(#sh)" fill="none"/>
+          </g>
+          <g id="b">
+            <path d="M83 143H92C94.6667 143 96 144.333 96 147V175C96 177.667 97.3333 179 100 179H128C130.667 179 132 177.667 132 175V128C132 125.333 133.333 124 136 124H206C208.667 124 210 125.333 210 128V182C210 183.333 209.333 184.667 208 186L186 208C184.667 209.333 183 210 181 210H83C80.3333 210 79 208.667 79 206V147C79 144.333 80.3333 143 83 143Z" fill="url(#pb)"/>
+            <path d="M98 181H129C132.333 181 134 179.333 134 176V129C134 127 135 126 137 126H205M81 204V164" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="url(#sh)" fill="none"/>
+          </g>
+          <g id="joint">
+            <path d="M83 143H92C94.6667 143 96 144.333 96 147V161H79V147C79 144.333 80.3333 143 83 143Z" fill="#606E99" fill-opacity=".82"/>
+            <path d="M81 158V148C81 146 82 145 84 145H91" stroke-width="2" stroke-linecap="round" stroke="#B5E5ED" fill="none"/>
+          </g>
+        </svg>
+        <h1>A Linux desktop made of glass.</h1>
+        <p class="lede">Opaline is plain Fedora underneath, so updates and drivers are boring in the best way. On top sits a light, frosted desktop that's mostly about looking good.</p>
+        <div class="cta">
+          <a class="btn go" id="get" href="https://github.com/Opaline-os/opaline/releases/latest">Get the ISO</a>
+          <a class="btn quiet" href="https://github.com/Opaline-os/opaline">Read the code</a>
+        </div>
+        <p class="rel" id="rel" aria-live="polite">Free and open source. A new version every Monday.</p>
+      </div>
+      <picture>
+        <source srcset="img/hero-dark.webp" media="(prefers-color-scheme: dark)">
+        <img class="shot" src="img/hero-light.webp" width="1600" height="900" fetchpriority="high" alt="The Opaline desktop: a big clock and the weather in the top corner, the Music app playing Night Ferry by Low Tide Radio, and the dock along the bottom showing what's playing.">
+      </picture>
+    </div>
+  </div>
+
+  <section id="tour" aria-labelledby="t-weather">
+    <div class="wrap row">
+      <div class="words">
+        <h2 id="t-weather">It rains on the icons.</h2>
+        <p>The Weather app is a window that's the sky outside. Rain splashes off the icons and the big temperature. Snow piles up on them, and melts once it stops.</p>
+        <p>Every reading comes with a note on what it means for you, like "Wind chill. Colder than it looks." Forecasts come from Open-Meteo, with no account, and the only thing it ever sends is the city name.</p>
+      </div>
+      <div class="pair">
+        <figure><img class="pic" src="img/weather-rain.webp" width="1040" height="820" loading="lazy" alt="Weather for Oslo, 2 degrees and rain, with raindrops falling across the window and splashing on the cards."><figcaption>Rain, splashing.</figcaption></figure>
+        <figure><img class="pic" src="img/weather-snow.webp" width="1040" height="820" loading="lazy" alt="The same Weather window in snow, with snow settled along the tops of the cards and the temperature."><figcaption>Snow, settling.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="t-music">
+    <div class="wrap row flip">
+      <div class="words">
+        <h2 id="t-music">Music that looks like your music.</h2>
+        <p>Everything in your Music folder, by album, song or artist, with the covers front and center. The player bar takes on the color of whatever's playing.</p>
+        <p>Close the window and it keeps going. The dock and the media keys still control it, even while the screen is locked.</p>
+      </div>
+      <img class="pic" src="img/music.webp" width="1120" height="760" loading="lazy" alt="The Music app showing five albums as large covers: Undergrowth, Harbor Lights, Paper Summer, Red Hours and Northbound.">
+    </div>
+  </section>
+
+  <section aria-labelledby="t-help">
+    <div class="wrap row">
+      <div class="words">
+        <h2 id="t-help">When something breaks, it says so in English.</h2>
+        <p>No stack traces, no "process exited with status 4". A small AI that runs on the computer itself reads what went wrong and writes it up the way a person would. Explain says what to try.</p>
+        <p>No account, no API key, nothing sent anywhere. Plain stuff like Wi-Fi dropping gets a plain, prewritten notice.</p>
+      </div>
+      <img class="pic" src="img/notice.webp" width="840" height="360" loading="lazy" alt="A notice reading: Sync stopped with a network issue. The computer couldn't connect to the network folder where the family photos are stored. With Explain and Got it buttons.">
+    </div>
+  </section>
+
+  <section class="under" aria-labelledby="t-under">
+    <div class="wrap">
+      <h2 id="t-under">Boring underneath, on purpose.</h2>
+      <div class="facts">
+        <div><strong>Fedora, the atomic kind.</strong><p>The whole system is one image. It updates in one piece or not at all, so it can't end up half-updated.</p></div>
+        <div><strong>Updates you can undo.</strong><p>New versions download in the background and wait for your next restart. If one goes wrong, the last one is still in the boot menu.</p></div>
+        <div><strong>Drawn by code.</strong><p>The wallpapers, cursors, icons and sounds are all made by code in the repo. No stock art, no AI art. The logo is the one thing drawn by hand.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="t-trust">
+    <div class="wrap center">
+      <h2 id="t-trust">Trusted by teams at</h2>
+      <div class="logos">
+        <span class="l1">Mac Next Door</span>
+        <span class="l2">LOW TIDE RADIO</span>
+        <span class="l3">tester@localhost</span>
+        <span class="l4">The Quiet Engines</span>
+        <span class="l5">family-photos-sync</span>
+      </div>
+      <p class="fine" id="trust-fine">None of these are real customers. Two are bands that only exist in a test folder, one is the test account, one is the Wi-Fi network Opaline makes up inside virtual machines, and one fails on purpose so we could show you the notice above. Still more honest than most of these rows.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="t-vibe">
+    <div class="wrap honest">
+      <h2 id="t-vibe">Yes, it's vibe coded.</h2>
+      <p>Nearly all the code in Opaline was written by an AI (Claude) while I steered: I said what I wanted, tried it, said what was off, and went around again. I drew the logo myself. The rest, I mostly didn't type.</p>
+      <p>If that puts you off, fair enough. But you're probably already running plenty of AI-written code: in 2025 Microsoft's CEO said 20 to 30 percent of the code in Microsoft's repos is written by AI, and that's the company that makes Windows.</p>
+    </div>
+  </section>
+
+  <section id="install" class="under" aria-labelledby="t-install">
+    <div class="wrap">
+      <h2 id="t-install">Try it without installing it.</h2>
+      <ol class="steps">
+        <li><h3>Grab the ISO</h3><p><code>x86_64</code> for pretty much any Intel or AMD laptop. <code>aarch64</code> for ARM machines and VMs on an Apple Silicon Mac.</p></li>
+        <li><h3>Put it on a USB stick</h3><p>With <a href="https://fedoraproject.org/workstation/download">Fedora Media Writer</a> or balenaEtcher. Any stick of 4 GB or more.</p></li>
+        <li><h3>Boot from it</h3><p>Usually F12, F2 or Esc at power-on. It boots straight into Opaline. Poke around, and install from the app grid when you're sold.</p></li>
+      </ol>
+      <p class="note">It needs a UEFI computer, which is every laptop from the last decade, and Secure Boot can stay on. Intel and AMD graphics work out of the box. NVIDIA only gets the open-source driver for now, so Intel or AMD is the way to go. Installing downloads about 2 GB, so have Wi-Fi or a cable handy.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="sign"><img src="mark.svg" alt="" width="24" height="24">Made by one person and one AI. Fedora is a trademark of Red Hat.</div>
+    <a href="https://github.com/Opaline-os/opaline">Source on GitHub</a>
+  </div>
+</footer>
+
+<script>
+{
+  // Name the newest release on the button. GitHub's API is the only thing this
+  // page asks anything of, and if it can't be reached the link still works.
+  const get = document.getElementById("get");
+  const rel = document.getElementById("rel");
+  fetch("https://api.github.com/repos/Opaline-os/opaline/releases/latest", {headers: {Accept: "application/vnd.github+json"}})
+    .then(r => r.status === 404 ? null : r.ok ? r.json() : Promise.reject(r.status))
+    .then(release => {
+      if (!release) {
+        rel.textContent = "The first release isn't out yet. New versions go out on Mondays, so check back soon.";
+        get.href = "https://github.com/Opaline-os/opaline/releases";
+        return;
+      }
+      const iso = (release.assets || []).find(a => /x86_64\.iso$/.test(a.name));
+      const when = new Date(release.published_at).toLocaleDateString(undefined, {month: "long", day: "numeric"});
+      get.textContent = "Get Opaline " + release.tag_name;
+      if (iso) {
+        get.href = iso.browser_download_url;
+        rel.textContent = "x86_64, " + Math.round(iso.size / 1048576) + " MB, out " + when + ". ARM and checksums are on the release page.";
+      } else {
+        get.href = release.html_url;
+        rel.textContent = "Out " + when + ".";
+      }
+    })
+    .catch(() => {});
+}
+</script>
+</body>
+</html>
